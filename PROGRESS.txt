@@ -1,0 +1,41 @@
+# Restaurant Customer Feedback and Complaint Analytics System - Progress
+
+## Status Overview
+- Current Phase: Phases 1-4 Completed
+- Operating System: Linux
+- Backend: Django 4.x / DRF / PostgreSQL
+- Frontend: React / Vite / Tailwind CSS
+
+## Phase Log
+- Phase 1: Backend Skeleton
+  - Created .gitignore, backend/.env.example, frontend/.env.example, backend/.env, frontend/.env
+  - Created config/ (settings.py, urls.py, wsgi.py), accounts/, feedback/
+  - Defined custom User model with email authentication and roles (MANAGER, WAITER)
+  - Defined Feedback model with ratings (1-5), types, categories, status, version concurrency
+  - Created accounts and feedback admin configurations and management commands
+  - Status: COMPLETE
+
+- Phase 2: Accounts API
+  - Defined DRF permissions (IsManager, IsWaiterOrManager, NotMustChangePassword)
+  - Implemented authentication endpoints (login, logout, me, change-password, forgot-password, reset-password)
+  - Implemented staff user management endpoints (list, create waiter, activate/deactivate, reset password)
+  - Implemented unit tests for user models and authentication
+  - Status: COMPLETE
+
+- Phase 3: Feedback API, Dashboard, Reports, Tests & Demo Data
+  - Implemented public feedback submission endpoint with rate limiting
+  - Implemented waiter/manager feedback list and create endpoints
+  - Implemented complaint status update with optimistic locking (version conflict detection)
+  - Implemented manager dashboard KPI aggregation, categories breakdown, monthly trends, and resolution time
+  - Implemented filtered reports with pagination and CSV export
+  - Implemented seed_demo management command generating 200 realistic historical records
+  - Implemented test suite covering permissions, constraints, and concurrency
+  - Status: COMPLETE
+
+- Phase 4: Frontend
+  - Built public restaurant pages and customer feedback submission
+  - Added staff login, password reset/change, waiter feedback recording and complaint follow-up
+  - Added manager dashboard charts, filtered reports/CSV export, and staff account administration
+  - Frontend styling uses Tailwind CSS with the Vite plugin and sea-blue/white design tokens
+  - Kept the reports print stylesheet
+  - Status: COMPLETE
