@@ -1,8 +1,10 @@
 """Basic tests for accounts."""
+import json
 import re
 import time
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.error import URLError
 
 from django.contrib.auth.hashers import check_password
 from django.core import mail
@@ -11,10 +13,14 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
+from accounts.emails import send_email
 from accounts.models import User
 
 
-@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    BREVO_API_KEY='',
+)
 class AccountsTestCase(TestCase):
     def setUp(self):
         cache.clear()
@@ -162,3 +168,32 @@ class AccountsTestCase(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(response.data['temp_password'], mail.outbox[0].body)
+
+    @override_settings(BREVO_API_KEY='brevo-secret', DEFAULT_FROM_EMAIL='restaurant@example.com')
+    @patch('accounts.emails.urlopen')
+    def test_brevo_request_payload_and_failure_handling(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b''
+
+        send_email('guest@example.com', 'A subject', 'Plain text body')
+
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, 'https://api.brevo.com/v3/smtp/email')
+        self.assertEqual(request.method, 'POST')
+        self.assertEqual(request.get_header('Api-key'), 'brevo-secret')
+        self.assertEqual(request.get_header('Content-type'), 'application/json')
+        self.assertEqual(
+            json.loads(request.data),
+            {
+                'sender': {'email': 'restaurant@example.com', 'name': 'Restaurant Feedback'},
+                'to': [{'email': 'guest@example.com'}],
+                'subject': 'A subject',
+                'textContent': 'Plain text body',
+            },
+        )
+        self.assertEqual(mock_urlopen.call_args.kwargs['timeout'], 10)
+
+        mock_urlopen.side_effect = URLError('request failed')
+        with self.assertLogs('accounts.emails', level='ERROR') as logged:
+            send_email('guest@example.com', 'A subject', 'Plain text body')
+        self.assertTrue(any('request failed' in message for message in logged.output))
+        self.assertTrue(all('brevo-secret' not in message for message in logged.output))
