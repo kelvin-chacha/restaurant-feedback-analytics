@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import client from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
 
 export default function Login() {
   const { login } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const [values, setValues] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
@@ -33,6 +34,9 @@ export default function Login() {
         <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-accent">Staff portal</p>
         <h1 className="auth-title">Welcome back</h1>
         <p className="auth-subtitle">Sign in to continue to your restaurant workspace.</p>
+        {location.state?.passwordResetSuccess && (
+          <div className="alert alert-success" role="status">Your password has been reset. You can now sign in.</div>
+        )}
         <form onSubmit={submit}>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           <div className="form-group">

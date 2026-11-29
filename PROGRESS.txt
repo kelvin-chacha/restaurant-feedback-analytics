@@ -1,7 +1,7 @@
 # Restaurant Customer Feedback and Complaint Analytics System - Progress
 
 ## Status Overview
-- Current Phase: Phases 1-4 Completed
+- Current Phase: Phases 1-5 Completed
 - Operating System: Linux
 - Backend: Django 4.x / DRF / PostgreSQL
 - Frontend: React / Vite / Tailwind CSS
@@ -17,7 +17,7 @@
 
 - Phase 2: Accounts API
   - Defined DRF permissions (IsManager, IsWaiterOrManager, NotMustChangePassword)
-  - Implemented authentication endpoints (login, logout, me, change-password, forgot-password, reset-password)
+  - Implemented authentication endpoints (login, logout, me, change-password, OTP password reset)
   - Implemented staff user management endpoints (list, create waiter, activate/deactivate, reset password)
   - Implemented unit tests for user models and authentication
   - Status: COMPLETE
@@ -38,4 +38,10 @@
   - Added manager dashboard charts, filtered reports/CSV export, and staff account administration
   - Frontend styling uses Tailwind CSS with the Vite plugin and sea-blue/white design tokens
   - Kept the reports print stylesheet
+  - Status: COMPLETE
+
+- Phase 5: OTP Password Reset
+  - Replaced emailed reset links with hashed 6-digit email codes and one-minute resend limits
+  - Added five-attempt and ten-minute expiry handling, plus single-use signed reset tokens
+  - Added the three-step password recovery flow and SMTP environment configuration
   - Status: COMPLETE

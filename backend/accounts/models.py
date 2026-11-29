@@ -35,6 +35,10 @@ class User(AbstractUser):
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default=WAITER)
     must_change_password = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    reset_otp_hash = models.CharField(max_length=128, blank=True)
+    reset_otp_expires = models.DateTimeField(null=True, blank=True)
+    reset_otp_attempts = models.PositiveSmallIntegerField(default=0)
+    reset_otp_verified = models.BooleanField(default=False)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['full_name']

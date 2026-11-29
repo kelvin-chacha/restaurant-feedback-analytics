@@ -1,21 +1,28 @@
 """Auth and user management views."""
 import secrets
 import string
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
-from django.utils.encoding import force_bytes, force_str
-from django.contrib.auth.tokens import default_token_generator
-from django.conf import settings
+import hashlib
+from datetime import timedelta
+from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core import signing
+from django.db import transaction
+from django.utils import timezone
 from rest_framework import status, generics
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
-from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle
 
 from .models import User
 from .serializers import (
     LoginSerializer, UserSerializer, CreateWaiterSerializer,
-    ChangePasswordSerializer, ForgotPasswordSerializer, ResetPasswordSerializer,
+    ChangePasswordSerializer, ForgotPasswordSerializer, VerifyOTPSerializer,
+    ResetPasswordSerializer,
     UpdateUserSerializer,
 )
 from .permissions import IsManager, IsWaiterOrManager, NotMustChangePassword
@@ -28,6 +35,19 @@ class LoginThrottle(AnonRateThrottle):
 
 class ForgotPasswordThrottle(AnonRateThrottle):
     scope = 'forgot_password'
+
+
+PASSWORD_RESET_SIGNING_SALT = 'accounts.password_reset'
+PASSWORD_RESET_TOKEN_MAX_AGE = 10 * 60
+PASSWORD_RESET_OTP_MAX_ATTEMPTS = 5
+PASSWORD_RESET_GENERIC_ERROR = 'Invalid or expired reset code.'
+
+
+def _clear_reset_otp(user):
+    user.reset_otp_hash = ''
+    user.reset_otp_expires = None
+    user.reset_otp_attempts = 0
+    user.reset_otp_verified = False
 
 
 @api_view(['POST'])
@@ -80,41 +100,124 @@ def change_password_view(request):
 @permission_classes([AllowAny])
 @throttle_classes([ForgotPasswordThrottle])
 def forgot_password_view(request):
-    """Send a password reset link. Always returns the same message."""
+    """Email a short-lived OTP without revealing whether an account exists."""
     serializer = ForgotPasswordSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    email = serializer.validated_data['email']
-    try:
-        user = User.objects.get(email=email, is_active=True)
-        uid = urlsafe_base64_encode(force_bytes(user.pk))
-        token = default_token_generator.make_token(user)
-        reset_url = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
-        send_email(
-            to_email=email,
-            subject='Password Reset Request',
-            body=f'Click the link to reset your password:\n\n{reset_url}\n\nThis link expires in 24 hours.',
+    email = serializer.validated_data['email'].strip()
+    email_key = hashlib.sha256(email.lower().encode('utf-8')).hexdigest()
+    if cache.add(f'password-reset-otp:{email_key}', True, timeout=60):
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user:
+            otp = f'{secrets.randbelow(1_000_000):06d}'
+            user.reset_otp_hash = make_password(otp)
+            user.reset_otp_expires = timezone.now() + timedelta(minutes=10)
+            user.reset_otp_attempts = 0
+            user.reset_otp_verified = False
+            user.save(update_fields=[
+                'reset_otp_hash',
+                'reset_otp_expires',
+                'reset_otp_attempts',
+                'reset_otp_verified',
+            ])
+            send_email(
+                to_email=user.email,
+                subject='Your password reset code',
+                body=f'Your password reset code is {otp}.\n\nThis code expires in 10 minutes.',
+            )
+    return Response({'detail': 'If the email is registered, a reset code has been sent.'})
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def verify_otp_view(request):
+    """Verify an emailed code and issue a short-lived signed reset token."""
+    serializer = VerifyOTPSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data['email'].strip()
+    otp = serializer.validated_data['otp']
+
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(email__iexact=email, is_active=True).first()
+        if not user or not user.reset_otp_hash or not user.reset_otp_expires:
+            return Response({'detail': PASSWORD_RESET_GENERIC_ERROR}, status=status.HTTP_400_BAD_REQUEST)
+        if user.reset_otp_expires <= timezone.now() or user.reset_otp_attempts >= PASSWORD_RESET_OTP_MAX_ATTEMPTS:
+            _clear_reset_otp(user)
+            user.save(update_fields=[
+                'reset_otp_hash',
+                'reset_otp_expires',
+                'reset_otp_attempts',
+                'reset_otp_verified',
+            ])
+            return Response({'detail': PASSWORD_RESET_GENERIC_ERROR}, status=status.HTTP_400_BAD_REQUEST)
+        if user.reset_otp_verified or not check_password(otp, user.reset_otp_hash):
+            if not user.reset_otp_verified:
+                user.reset_otp_attempts += 1
+                if user.reset_otp_attempts >= PASSWORD_RESET_OTP_MAX_ATTEMPTS:
+                    _clear_reset_otp(user)
+                    user.save(update_fields=[
+                        'reset_otp_hash',
+                        'reset_otp_expires',
+                        'reset_otp_attempts',
+                        'reset_otp_verified',
+                    ])
+                else:
+                    user.save(update_fields=['reset_otp_attempts'])
+            return Response({'detail': PASSWORD_RESET_GENERIC_ERROR}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.reset_otp_verified = True
+        user.save(update_fields=['reset_otp_verified'])
+        token = signing.dumps(
+            {'user_id': user.pk, 'purpose': 'password_reset'},
+            salt=PASSWORD_RESET_SIGNING_SALT,
         )
-    except User.DoesNotExist:
-        pass  # Do not reveal whether email exists
-    return Response({'detail': 'If the email is registered, a reset link has been sent.'})
+    return Response({'token': token})
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def reset_password_view(request):
-    """Reset password using the token from the email."""
+    """Set a new password once using a verified OTP's signed token."""
     serializer = ResetPasswordSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
+    payload = serializer.validated_data
     try:
-        uid = force_str(urlsafe_base64_decode(serializer.validated_data['uid']))
-        user = User.objects.get(pk=uid)
-    except (User.DoesNotExist, ValueError, TypeError):
-        return Response({'detail': 'Invalid link.'}, status=status.HTTP_400_BAD_REQUEST)
-    if not default_token_generator.check_token(user, serializer.validated_data['token']):
-        return Response({'detail': 'Link is invalid or expired.'}, status=status.HTTP_400_BAD_REQUEST)
-    user.set_password(serializer.validated_data['new_password'])
-    user.must_change_password = False
-    user.save()
+        token_data = signing.loads(
+            payload['token'],
+            salt=PASSWORD_RESET_SIGNING_SALT,
+            max_age=PASSWORD_RESET_TOKEN_MAX_AGE,
+        )
+    except signing.BadSignature:
+        return Response(
+            {'detail': 'Invalid or expired password reset request.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not isinstance(token_data, dict) or token_data.get('purpose') != 'password_reset':
+        return Response(
+            {'detail': 'Invalid or expired password reset request.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(
+            pk=token_data.get('user_id'),
+            email__iexact=payload['email'].strip(),
+            is_active=True,
+        ).first()
+        if not user or not user.reset_otp_verified:
+            return Response(
+                {'detail': 'Invalid or expired password reset request.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            validate_password(payload['new_password'], user=user)
+        except DjangoValidationError as error:
+            raise ValidationError({'new_password': error.messages}) from error
+
+        user.set_password(payload['new_password'])
+        user.must_change_password = False
+        _clear_reset_otp(user)
+        user.save()
+        Token.objects.filter(user=user).delete()
     return Response({'detail': 'Password reset successfully.'})
 
 

@@ -1,10 +1,23 @@
 """Basic tests for accounts."""
-from django.test import TestCase
+import re
+import time
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.contrib.auth.hashers import check_password
+from django.core import mail
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
 from accounts.models import User
 
 
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
 class AccountsTestCase(TestCase):
     def setUp(self):
+        cache.clear()
         self.manager = User.objects.create_user(
             email='manager@test.com', password='testpass123', full_name='Test Manager',
             role=User.MANAGER, must_change_password=False,
@@ -12,6 +25,23 @@ class AccountsTestCase(TestCase):
         self.waiter = User.objects.create_user(
             email='waiter@test.com', password='testpass123', full_name='Test Waiter',
             role=User.WAITER, must_change_password=False,
+        )
+        self.client = APIClient()
+
+    def request_otp(self, email='waiter@test.com'):
+        response = self.client.post('/api/auth/forgot-password/', {'email': email}, format='json')
+        return response
+
+    def otp_from_email(self):
+        match = re.search(r'\b(\d{6})\b', mail.outbox[-1].body)
+        self.assertIsNotNone(match)
+        return match.group(1)
+
+    def verify_otp(self, otp):
+        return self.client.post(
+            '/api/auth/verify-otp/',
+            {'email': self.waiter.email, 'otp': otp},
+            format='json',
         )
 
     def test_manager_role(self):
@@ -22,3 +52,113 @@ class AccountsTestCase(TestCase):
 
     def test_email_is_username(self):
         self.assertEqual(User.USERNAME_FIELD, 'email')
+
+    def test_forgot_password_response_is_generic_and_resend_is_limited(self):
+        existing_response = self.request_otp()
+        missing_response = self.request_otp('missing@test.com')
+        resend_response = self.request_otp()
+
+        self.assertEqual(existing_response.status_code, 200)
+        self.assertEqual(existing_response.data, missing_response.data)
+        self.assertEqual(existing_response.data, resend_response.data)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('expires in 10 minutes', mail.outbox[0].body)
+        otp = self.otp_from_email()
+        self.waiter.refresh_from_db()
+        self.assertNotEqual(self.waiter.reset_otp_hash, otp)
+        self.assertTrue(check_password(otp, self.waiter.reset_otp_hash))
+
+    def test_expired_otp_is_cleared(self):
+        self.request_otp()
+        otp = self.otp_from_email()
+        self.waiter.refresh_from_db()
+        self.waiter.reset_otp_expires = timezone.now() - timedelta(seconds=1)
+        self.waiter.save(update_fields=['reset_otp_expires'])
+
+        response = self.verify_otp(otp)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['detail'], 'Invalid or expired reset code.')
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.reset_otp_hash, '')
+        self.assertIsNone(self.waiter.reset_otp_expires)
+
+    def test_wrong_otp_increments_attempt_count(self):
+        self.request_otp()
+        actual_otp = self.otp_from_email()
+        wrong_otp = '000000' if actual_otp != '000000' else '000001'
+
+        response = self.verify_otp(wrong_otp)
+
+        self.assertEqual(response.status_code, 400)
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.reset_otp_attempts, 1)
+
+    def test_fifth_wrong_otp_clears_the_code(self):
+        self.request_otp()
+        actual_otp = self.otp_from_email()
+        wrong_otp = '000000' if actual_otp != '000000' else '000001'
+
+        for _ in range(5):
+            response = self.verify_otp(wrong_otp)
+            self.assertEqual(response.status_code, 400)
+
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.reset_otp_hash, '')
+        self.assertEqual(self.waiter.reset_otp_attempts, 0)
+        self.assertFalse(self.waiter.reset_otp_verified)
+
+    def test_verified_reset_token_can_only_be_used_once_and_logs_out_old_tokens(self):
+        self.request_otp()
+        otp = self.otp_from_email()
+        verification = self.verify_otp(otp)
+        self.assertEqual(verification.status_code, 200)
+        reset_token = verification.data['token']
+        old_token = Token.objects.create(user=self.waiter)
+        new_password = 'Reset-Password!2026-Valid'
+        payload = {
+            'email': self.waiter.email,
+            'token': reset_token,
+            'new_password': new_password,
+        }
+
+        response = self.client.post('/api/auth/reset-password/', payload, format='json')
+        reused_response = self.client.post('/api/auth/reset-password/', payload, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(reused_response.status_code, 400)
+        self.assertFalse(Token.objects.filter(pk=old_token.pk).exists())
+        self.waiter.refresh_from_db()
+        self.assertTrue(self.waiter.check_password(new_password))
+        self.assertFalse(self.waiter.must_change_password)
+        self.assertEqual(self.waiter.reset_otp_hash, '')
+        self.assertFalse(self.waiter.reset_otp_verified)
+
+    def test_signed_reset_token_expires_after_ten_minutes(self):
+        self.request_otp()
+        otp = self.otp_from_email()
+        verification = self.verify_otp(otp)
+        payload = {
+            'email': self.waiter.email,
+            'token': verification.data['token'],
+            'new_password': 'Reset-Password!2026-Valid',
+        }
+
+        with patch('django.core.signing.time.time', return_value=time.time() + 601):
+            response = self.client.post('/api/auth/reset-password/', payload, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['detail'], 'Invalid or expired password reset request.')
+
+    def test_waiter_temporary_password_is_sent_through_email_helper(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.post(
+            '/api/users/',
+            {'full_name': 'New Waiter', 'email': 'new-waiter@test.com'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(response.data['temp_password'], mail.outbox[0].body)

@@ -68,14 +68,20 @@ class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
 
+class VerifyOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.CharField(min_length=6, max_length=6)
+
+    def validate_otp(self, value):
+        if not value.isdigit():
+            raise serializers.ValidationError('Enter the 6-digit code.')
+        return value
+
+
 class ResetPasswordSerializer(serializers.Serializer):
-    uid = serializers.CharField()
+    email = serializers.EmailField()
     token = serializers.CharField()
     new_password = serializers.CharField(write_only=True)
-
-    def validate_new_password(self, value):
-        validate_password(value)
-        return value
 
 
 class UpdateUserSerializer(serializers.ModelSerializer):
