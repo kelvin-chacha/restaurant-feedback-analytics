@@ -18,6 +18,7 @@ from rest_framework.test import APIClient
 from accounts.emails import send_email
 from accounts.models import User
 from accounts.serializers import LoginSerializer, ResetPasswordSerializer, UserSerializer
+from feedback.models import Feedback
 from feedback.serializers import FeedbackSerializer
 from config.settings import _get_host_cors_settings
 
@@ -283,6 +284,105 @@ class AccountsTestCase(TestCase):
         self.assertEqual(response.status_code, 400)
         self.manager.refresh_from_db()
         self.assertTrue(self.manager.is_active)
+
+    def test_manager_can_create_and_change_user_roles(self):
+        self.login_as(self.manager)
+        invalid_role = self.client.post(
+            '/api/users/',
+            {'full_name': 'Invalid Role', 'email': 'invalid-role@test.com', 'role': 'CHEF'},
+            format='json',
+        )
+        self.assertEqual(invalid_role.status_code, 400)
+
+        created = self.client.post(
+            '/api/users/',
+            {'full_name': 'New Manager', 'email': 'new-manager@test.com', 'role': User.MANAGER},
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201)
+        new_user = User.objects.get(email='new-manager@test.com')
+        self.assertEqual(new_user.role, User.MANAGER)
+        self.assertTrue(new_user.must_change_password)
+
+        response = self.client.patch(
+            f'/api/users/{self.waiter.pk}/',
+            {'role': User.MANAGER},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.role, User.MANAGER)
+
+    def test_delete_keeps_feedback_and_preserves_recorded_name(self):
+        feedback = Feedback.objects.create(
+            feedback_type=Feedback.COMPLAINT,
+            category=Feedback.OTHER,
+            description='Service feedback',
+            rating=4,
+            source=Feedback.WAITER,
+            recorded_by=self.waiter,
+        )
+        self.login_as(self.manager)
+
+        response = self.client.delete(f'/api/users/{self.waiter.pk}/')
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=self.waiter.pk).exists())
+        feedback.refresh_from_db()
+        self.assertIsNone(feedback.recorded_by)
+        self.assertEqual(feedback.recorded_by_name, self.waiter.full_name)
+        self.assertEqual(FeedbackSerializer(feedback).data['recorded_by_name'], self.waiter.full_name)
+
+    def test_manager_cannot_demote_or_delete_himself(self):
+        self.login_as(self.manager)
+        demotion = self.client.patch(
+            f'/api/users/{self.manager.pk}/',
+            {'role': User.WAITER},
+            format='json',
+        )
+        deletion = self.client.delete(f'/api/users/{self.manager.pk}/')
+
+        self.assertEqual(demotion.status_code, 400)
+        self.assertEqual(deletion.status_code, 400)
+        self.manager.refresh_from_db()
+        self.assertEqual(self.manager.role, User.MANAGER)
+        self.assertTrue(self.manager.is_active)
+
+    def test_last_active_manager_cannot_be_deleted_deactivated_or_demoted(self):
+        self.waiter.delete()
+        self.login_as(self.manager)
+
+        deletion = self.client.delete(f'/api/users/{self.manager.pk}/')
+        deactivation = self.client.patch(
+            f'/api/users/{self.manager.pk}/',
+            {'is_active': False},
+            format='json',
+        )
+        demotion = self.client.patch(
+            f'/api/users/{self.manager.pk}/',
+            {'role': User.WAITER},
+            format='json',
+        )
+
+        self.assertEqual(deletion.status_code, 400)
+        self.assertEqual(deactivation.status_code, 400)
+        self.assertEqual(demotion.status_code, 400)
+        self.manager.refresh_from_db()
+        self.assertTrue(self.manager.is_active)
+        self.assertEqual(self.manager.role, User.MANAGER)
+
+    def test_waiter_cannot_use_user_management_endpoints(self):
+        self.login_as(self.waiter)
+
+        update = self.client.patch(
+            f'/api/users/{self.manager.pk}/',
+            {'role': User.WAITER},
+            format='json',
+        )
+        deletion = self.client.delete(f'/api/users/{self.manager.pk}/')
+
+        self.assertEqual(update.status_code, 403)
+        self.assertEqual(deletion.status_code, 403)
 
     def test_must_change_password_blocks_admin_access(self):
         self.manager.is_staff = True

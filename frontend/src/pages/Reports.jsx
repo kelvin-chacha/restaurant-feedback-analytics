@@ -336,7 +336,7 @@ export default function Reports() {
               <div className="report-table-wrap">
                 <table className="report-data-table">
                   <thead>
-                    <tr data-pdf-break><th>Date</th><th>Type</th><th>Category</th><th>Rating</th><th>Description</th><th>Status</th></tr>
+                    <tr data-pdf-break><th>Date</th><th>Type</th><th>Category</th><th>Rating</th><th>Description</th><th>Recorded by</th><th>Status</th></tr>
                   </thead>
                   <tbody>
                     {records.map((item) => (
@@ -349,10 +349,11 @@ export default function Reports() {
                           {item.description}
                           {item.customer_name && <span className="report-data-customer">{item.customer_name}</span>}
                         </td>
+                        <td>{item.recorded_by_name || '—'}</td>
                         <td><ReportStatus status={item.status} /></td>
                       </tr>
                     ))}
-                    {!records.length && <tr><td colSpan="6" className="empty-table">No records match these filters.</td></tr>}
+                    {!records.length && <tr><td colSpan="7" className="empty-table">No records match these filters.</td></tr>}
                   </tbody>
                 </table>
               </div>

@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from .models import User
+from feedback.models import Feedback
 from .serializers import (
     LoginSerializer, UserSerializer, CreateWaiterSerializer,
     ChangePasswordSerializer, ForgotPasswordSerializer, VerifyOTPSerializer,
@@ -290,7 +291,7 @@ class UsersListCreateView(generics.ListCreateAPIView):
         # Send email with credentials
         send_email(
             to_email=user.email,
-            subject='Your Waiter Account',
+            subject='Your Restaurant Account',
             body=f'Hello {user.full_name},\n\nYour account has been created.\nEmail: {user.email}\nTemporary Password: {temp_password}\n\nPlease change your password on first login.',
         )
         return Response({
@@ -299,19 +300,59 @@ class UsersListCreateView(generics.ListCreateAPIView):
         }, status=status.HTTP_201_CREATED)
 
 
-@api_view(['PATCH'])
+@api_view(['PATCH', 'DELETE'])
 @permission_classes([IsAuthenticated, NotMustChangePassword, IsManager])
 def update_user_view(request, pk):
-    """Activate or deactivate a user. Manager cannot deactivate himself."""
-    try:
-        user = User.objects.get(pk=pk)
-    except User.DoesNotExist:
-        return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
-    serializer = UpdateUserSerializer(user, data=request.data, partial=True)
-    serializer.is_valid(raise_exception=True)
-    if user == request.user and serializer.validated_data.get('is_active') is False:
-        return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
-    serializer.save()
+    """Change a user's access or remove the account while preserving feedback."""
+    with transaction.atomic():
+        active_manager_ids = list(
+            User.objects.select_for_update()
+            .filter(role=User.MANAGER, is_active=True)
+            .values_list('pk', flat=True)
+        )
+        try:
+            user = User.objects.select_for_update().get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.method == 'DELETE':
+            if user.pk == request.user.pk:
+                return Response(
+                    {'detail': 'You cannot delete your own account.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if user.role == User.MANAGER and user.is_active and len(active_manager_ids) <= 1:
+                return Response(
+                    {'detail': 'The last active manager cannot be deleted.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            Feedback.objects.filter(recorded_by=user).update(
+                recorded_by=None,
+                recorded_by_name=user.full_name,
+            )
+            user.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        serializer = UpdateUserSerializer(user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        next_role = serializer.validated_data.get('role', user.role)
+        next_active = serializer.validated_data.get('is_active', user.is_active)
+        changing_manager_access = (
+            user.role == User.MANAGER
+            and user.is_active
+            and (next_role != User.MANAGER or not next_active)
+        )
+        if user.pk == request.user.pk and changing_manager_access:
+            return Response(
+                {'detail': 'You cannot deactivate or demote your own account.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if changing_manager_access and len(active_manager_ids) <= 1:
+            return Response(
+                {'detail': 'The last active manager cannot be deactivated or demoted.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer.save()
     return Response(UserSerializer(user).data)
 
 

@@ -239,6 +239,9 @@ function ComplaintCard({ complaint, saving, onSave }) {
           </span>
           <span>{complaint.customer_name || 'Guest'}</span>
         </p>
+        {!complaint.recorded_by && complaint.recorded_by_name && (
+          <p>Recorded by {complaint.recorded_by_name}</p>
+        )}
       </div>
 
       <button

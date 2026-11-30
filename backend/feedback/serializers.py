@@ -5,7 +5,7 @@ from .models import Feedback
 
 
 class FeedbackSerializer(serializers.ModelSerializer):
-    recorded_by_name = serializers.CharField(source='recorded_by.full_name', read_only=True, default=None)
+    recorded_by_name = serializers.SerializerMethodField()
     description = SafeCharField(max_length=1000)
     customer_name = SafeCharField(max_length=100, allow_blank=True, required=False)
     action_taken = SafeCharField(max_length=1000, allow_blank=True, required=False)
@@ -18,6 +18,9 @@ class FeedbackSerializer(serializers.ModelSerializer):
             'status', 'action_taken', 'version', 'created_at', 'updated_at', 'resolved_at',
         ]
         read_only_fields = ['id', 'recorded_by', 'version', 'created_at', 'updated_at', 'resolved_at']
+
+    def get_recorded_by_name(self, obj):
+        return obj.recorded_by.full_name if obj.recorded_by_id else obj.recorded_by_name
 
 
 class PublicFeedbackSerializer(serializers.ModelSerializer):

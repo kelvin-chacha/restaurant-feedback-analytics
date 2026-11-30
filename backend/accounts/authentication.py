@@ -13,7 +13,7 @@ class CookieSessionAuthentication(SessionAuthentication):
     def authenticate(self, request):
         django_request = request._request
         session = django_request.session
-        user = request.user
+        user = django_request.user
         session_user_id = session.get(SESSION_KEY)
 
         if not user.is_authenticated and session_user_id:

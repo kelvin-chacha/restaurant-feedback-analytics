@@ -53,6 +53,7 @@ class Feedback(models.Model):
         null=True, blank=True,
         related_name='recorded_feedbacks',
     )
+    recorded_by_name = models.TextField(blank=True, default='')
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, blank=True)
     action_taken = models.TextField(blank=True)
     version = models.PositiveIntegerField(default=1)

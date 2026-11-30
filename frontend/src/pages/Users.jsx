@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import client from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { errorMessage, displayDate } from '../lib/format';
 
 export default function Users() {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
-  const [form, setForm] = useState({ full_name: '', email: '' });
+  const [form, setForm] = useState({ full_name: '', email: '', role: 'WAITER' });
   const [createdCredentials, setCreatedCredentials] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -39,7 +41,7 @@ export default function Users() {
       const { data } = await client.post('/api/users/', form);
       setUsers((current) => [...current, data.user].sort((a, b) => a.full_name.localeCompare(b.full_name)));
       setCreatedCredentials(data);
-      setForm({ full_name: '', email: '' });
+      setForm({ full_name: '', email: '', role: 'WAITER' });
     } catch (requestError) {
       setError(errorMessage(requestError));
     }
@@ -51,6 +53,35 @@ export default function Users() {
     try {
       const { data } = await client.patch(`/api/users/${user.id}/`, { is_active: !user.is_active });
       setUsers((current) => current.map((item) => item.id === data.id ? data : item));
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function changeRole(user) {
+    const role = user.role === 'MANAGER' ? 'WAITER' : 'MANAGER';
+    if (!window.confirm(`Change ${user.full_name} (${user.email}) to ${role === 'MANAGER' ? 'Manager' : 'Waiter'}?`)) return;
+    setPendingId(user.id);
+    setError('');
+    try {
+      const { data } = await client.patch(`/api/users/${user.id}/`, { role });
+      setUsers((current) => current.map((item) => item.id === data.id ? data : item));
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function deleteUser(user) {
+    if (!window.confirm(`Delete ${user.full_name} (${user.email})? Their feedback records will be retained.`)) return;
+    setPendingId(user.id);
+    setError('');
+    try {
+      await client.delete(`/api/users/${user.id}/`);
+      setUsers((current) => current.filter((item) => item.id !== user.id));
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -105,18 +136,25 @@ export default function Users() {
           <div className="section-heading">
             <div>
               <p className="eyebrow">Team access</p>
-              <h2 className="section-title">Add a waiter</h2>
+              <h2 className="section-title">Add a team member</h2>
             </div>
           </div>
           <p className="panel-description">A temporary password will be generated and sent to their email.</p>
           <form onSubmit={createWaiter}>
             <div className="form-group">
               <label className="form-label" htmlFor="full_name">Full name</label>
-              <input id="full_name" className="form-input" required maxLength="255" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+              <input id="full_name" className="form-input" required maxLength="100" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
             </div>
             <div className="form-group">
               <label className="form-label" htmlFor="staff_email">Email address</label>
               <input id="staff_email" className="form-input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="staff_role">Role</label>
+              <select id="staff_role" className="form-input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                <option value="WAITER">Waiter</option>
+                <option value="MANAGER">Manager</option>
+              </select>
             </div>
             <button className="btn btn-primary full-width" type="submit">Create account</button>
           </form>
@@ -143,9 +181,11 @@ export default function Users() {
                         <td><span className={`badge ${user.is_active ? 'badge-resolved' : 'badge-open'}`}>{user.is_active ? 'Active' : 'Inactive'}</span></td>
                         <td>{displayDate(user.created_at)}</td>
                         <td className="no-print">
-                          {user.role !== 'MANAGER' && <div className="table-actions">
+                          {user.id !== currentUser?.id && <div className="table-actions">
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => changeRole(user)}>{user.role === 'MANAGER' ? 'Make waiter' : 'Make manager'}</button>
                             <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
-                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => deleteUser(user)}>Delete</button>
+                            {user.role !== 'MANAGER' && <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>}
                           </div>}
                         </td>
                       </tr>
@@ -162,9 +202,11 @@ export default function Users() {
                       <span className={`badge ${user.is_active ? 'badge-resolved' : 'badge-open'}`}>{user.is_active ? 'Active' : 'Inactive'}</span>
                     </div>
                     <p className="user-card-meta">{user.role === 'MANAGER' ? 'Manager' : 'Waiter'} · Added {displayDate(user.created_at)}</p>
-                    {user.role !== 'MANAGER' && <div className="table-actions">
+                    {user.id !== currentUser?.id && <div className="table-actions">
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => changeRole(user)}>{user.role === 'MANAGER' ? 'Make waiter' : 'Make manager'}</button>
                       <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
-                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => deleteUser(user)}>Delete</button>
+                      {user.role !== 'MANAGER' && <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>}
                     </div>}
                   </article>
                 ))}

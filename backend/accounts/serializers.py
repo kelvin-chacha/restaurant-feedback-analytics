@@ -46,10 +46,11 @@ class UserSerializer(serializers.ModelSerializer):
 class CreateWaiterSerializer(serializers.ModelSerializer):
     full_name = SafeCharField(max_length=100)
     email = SafeEmailField()
+    role = serializers.ChoiceField(choices=User.ROLE_CHOICES, required=False, default=User.WAITER)
 
     class Meta:
         model = User
-        fields = ['full_name', 'email']
+        fields = ['full_name', 'email', 'role']
 
     def create(self, validated_data):
         import secrets
@@ -61,7 +62,7 @@ class CreateWaiterSerializer(serializers.ModelSerializer):
             email=validated_data['email'],
             full_name=validated_data['full_name'],
             password=temp_password,
-            role=User.WAITER,
+            role=validated_data['role'],
             must_change_password=True,
         )
         # Attach temp password so the view can return/email it
@@ -70,7 +71,8 @@ class CreateWaiterSerializer(serializers.ModelSerializer):
 
 
 class ChangePasswordSerializer(serializers.Serializer):
-    old_password = serializers.CharField(write_only=True)
+    current_password = serializers.CharField(write_only=True, required=False)
+    old_password = serializers.CharField(write_only=True, required=False)
     new_password = serializers.CharField(write_only=True)
 
     def validate_new_password(self, value):
@@ -82,8 +84,11 @@ class ChangePasswordSerializer(serializers.Serializer):
 
     def validate(self, data):
         user = self.context['request'].user
-        if not user.check_password(data['old_password']):
-            raise serializers.ValidationError({'old_password': 'Invalid credentials.'})
+        current_password = data.get('current_password') or data.get('old_password')
+        if not current_password:
+            raise serializers.ValidationError({'current_password': 'This field is required.'})
+        if not user.check_password(current_password):
+            raise serializers.ValidationError({'current_password': 'Invalid credentials.'})
         return data
 
 
@@ -103,7 +108,7 @@ class ResetPasswordSerializer(serializers.Serializer):
 
 
 class UpdateUserSerializer(serializers.ModelSerializer):
-    """Partial update: activate/deactivate only."""
+    """Partial update for activation and staff role."""
     class Meta:
         model = User
-        fields = ['is_active']
+        fields = ['is_active', 'role']
