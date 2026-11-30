@@ -1,8 +1,12 @@
 // Axios client - reads base URL from VITE_API_URL env variable
 import axios from 'axios';
 
+const apiBaseUrl = import.meta.env.DEV
+  ? `${window.location.protocol}//${window.location.hostname}:8000`
+  : import.meta.env.VITE_API_URL;
+
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_URL,
+  baseURL: apiBaseUrl,
   headers: { 'Content-Type': 'application/json' },
 });
 

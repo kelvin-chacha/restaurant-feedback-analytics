@@ -1,7 +1,7 @@
 # Restaurant Customer Feedback and Complaint Analytics System - Progress
 
 ## Status Overview
-- Current Phase: Phases 1-7 Completed
+- Current Phase: Phases 1-8 Completed
 - Operating System: Linux
 - Backend: Django 4.x / DRF / PostgreSQL
 - Frontend: React / Vite / plain CSS
@@ -59,4 +59,11 @@
   - Restricted waiter access, bounded and sanitized inputs, validated report filters, and escaped formula-leading CSV cells
   - Removed the demo waiter's hard-coded password and protected frontend sessions on 401/logout
   - Added regression tests for authentication, permissions, serializers, filters, CSV safety, and input limits
+  - Status: COMPLETE
+
+- Phase 8: Phone Testing on Local Wi-Fi
+  - Configured Vite to listen on port 5173 across network interfaces
+  - Routed development API requests to the current host on port 8000 and allowed private-network CORS origins only in debug
+  - Added run_dev.sh to start and stop both servers and print the detected Wi-Fi URL
+  - Documented same-Wi-Fi phone testing as development-only
   - Status: COMPLETE

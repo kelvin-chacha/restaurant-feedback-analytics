@@ -25,11 +25,42 @@ if not DATABASE_URL:
 
 DEBUG = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
-ALLOWED_HOSTS = [host.strip() for host in os.environ.get('ALLOWED_HOSTS', '').split(',') if host.strip()]
-if '*' in ALLOWED_HOSTS:
-    raise ImproperlyConfigured('ALLOWED_HOSTS must not contain a wildcard.')
+_IPV4_OCTET = r'(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+_DEVELOPMENT_CORS_ORIGIN_REGEXES = [
+    r'^http://localhost:5173$',
+    r'^http://127\.0\.0\.1:5173$',
+    rf'^http://192\.168\.{_IPV4_OCTET}\.{_IPV4_OCTET}:5173$',
+    rf'^http://10\.{_IPV4_OCTET}\.{_IPV4_OCTET}\.{_IPV4_OCTET}:5173$',
+    rf'^http://172\.(?:1[6-9]|2[0-9]|3[01])\.{_IPV4_OCTET}\.{_IPV4_OCTET}:5173$',
+]
 
-FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173')
+
+def _get_host_cors_settings(debug, environ):
+    if debug:
+        return ['*'], [], _DEVELOPMENT_CORS_ORIGIN_REGEXES
+
+    allowed_hosts = [
+        host.strip()
+        for host in environ.get('ALLOWED_HOSTS', '').split(',')
+        if host.strip()
+    ]
+    allowed_origins = [
+        origin.strip()
+        for origin in environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
+        if origin.strip()
+    ]
+    if '*' in allowed_hosts:
+        raise ImproperlyConfigured('ALLOWED_HOSTS must not contain a wildcard.')
+    if '*' in allowed_origins:
+        raise ImproperlyConfigured('CORS_ALLOWED_ORIGINS must not contain a wildcard.')
+    return allowed_hosts, allowed_origins, []
+
+
+ALLOWED_HOSTS, CORS_ALLOWED_ORIGINS, CORS_ALLOWED_ORIGIN_REGEXES = (
+    _get_host_cors_settings(DEBUG, os.environ)
+)
+
+FRONTEND_URL = os.environ.get('FRONTEND_URL', '')
 ADMIN_URL = os.environ.get('ADMIN_URL', 'management-console').strip('/')
 if not ADMIN_URL:
     raise ImproperlyConfigured('ADMIN_URL must be a non-empty path.')
@@ -145,13 +176,6 @@ REST_FRAMEWORK = {
 }
 
 # CORS
-CORS_ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
-    if origin.strip()
-]
-if '*' in CORS_ALLOWED_ORIGINS:
-    raise ImproperlyConfigured('CORS_ALLOWED_ORIGINS must not contain a wildcard.')
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
 

@@ -8,6 +8,7 @@ from urllib.error import URLError
 
 from django.contrib.auth.hashers import check_password
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase, override_settings
@@ -18,6 +19,7 @@ from accounts.emails import send_email
 from accounts.models import User
 from accounts.serializers import LoginSerializer, ResetPasswordSerializer, UserSerializer
 from feedback.serializers import FeedbackSerializer
+from config.settings import _get_host_cors_settings
 
 
 @override_settings(
@@ -61,6 +63,58 @@ class AccountsTestCase(TestCase):
 
     def test_email_is_username(self):
         self.assertEqual(User.USERNAME_FIELD, 'email')
+
+    @override_settings(DEBUG=False)
+    def test_production_host_and_cors_settings_never_allow_all(self):
+        hosts, origins, origin_regexes = _get_host_cors_settings(False, {
+            'ALLOWED_HOSTS': 'api.example.com',
+            'CORS_ALLOWED_ORIGINS': 'https://app.example.com',
+        })
+
+        self.assertEqual(hosts, ['api.example.com'])
+        self.assertEqual(origins, ['https://app.example.com'])
+        self.assertEqual(origin_regexes, [])
+        self.assertNotIn('*', hosts)
+        self.assertNotIn('*', origins)
+        self.assertFalse(settings.CORS_ALLOW_ALL_ORIGINS)
+
+        with self.assertRaises(ImproperlyConfigured):
+            _get_host_cors_settings(False, {
+                'ALLOWED_HOSTS': '*',
+                'CORS_ALLOWED_ORIGINS': '*',
+            })
+
+    def test_debug_cors_regexes_match_requested_private_networks(self):
+        hosts, origins, origin_regexes = _get_host_cors_settings(True, {})
+        allowed = (
+            'http://localhost:5173',
+            'http://127.0.0.1:5173',
+            'http://192.168.1.125:5173',
+            'http://10.2.3.4:5173',
+            'http://172.16.0.1:5173',
+            'http://172.31.255.255:5173',
+        )
+        rejected = (
+            'https://192.168.1.125:5173',
+            'http://192.168.1.125:5174',
+            'http://172.15.0.1:5173',
+            'http://172.32.0.1:5173',
+        )
+
+        self.assertEqual(hosts, ['*'])
+        self.assertEqual(origins, [])
+        for origin in allowed:
+            with self.subTest(origin=origin):
+                self.assertTrue(any(
+                    re.fullmatch(pattern, origin)
+                    for pattern in origin_regexes
+                ))
+        for origin in rejected:
+            with self.subTest(origin=origin):
+                self.assertFalse(any(
+                    re.fullmatch(pattern, origin)
+                    for pattern in origin_regexes
+                ))
 
     def test_login_errors_are_generic_and_lock_out_after_five_failures(self):
         unknown = self.client.post(

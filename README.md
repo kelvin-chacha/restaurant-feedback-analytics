@@ -28,6 +28,10 @@ npm install
 npm run dev
 ```
 
+## Phone testing on the same Wi-Fi
+
+Run `./run_dev.sh` from the project root. It starts both development servers and prints the address to open on your phone. The phone must be connected to the same Wi-Fi network as this computer, with mobile data turned off. This setup is for development only.
+
 ## First login
 
 - Email: `kelvincchacha@gmail.com`
