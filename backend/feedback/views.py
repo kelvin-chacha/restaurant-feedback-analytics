@@ -19,11 +19,11 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from accounts.emails import send_email
-from accounts.permissions import IsManager, IsWaiterOrManager
+from accounts.permissions import IsManager, IsWaiterOrManager, NotMustChangePassword
 from .models import Feedback
 from .serializers import (
     ContactMessageSerializer, FeedbackSerializer, PublicFeedbackSerializer,
-    WaiterFeedbackCreateSerializer, FeedbackUpdateSerializer,
+    WaiterFeedbackCreateSerializer, FeedbackUpdateSerializer, ReportFilterSerializer,
 )
 
 
@@ -36,7 +36,7 @@ class PublicContactThrottle(AnonRateThrottle):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated, NotMustChangePassword])
 @throttle_classes([PublicContactThrottle])
 def public_contact_view(request):
     serializer = ContactMessageSerializer(data=request.data)
@@ -69,7 +69,7 @@ def public_feedback_view(request):
 
 class FeedbackListCreateView(generics.ListCreateAPIView):
     """Waiter and manager: list all feedback, create waiter-recorded feedback."""
-    permission_classes = [IsAuthenticated, IsWaiterOrManager]
+    permission_classes = [IsAuthenticated, NotMustChangePassword, IsWaiterOrManager]
 
     def get_queryset(self):
         return Feedback.objects.select_related('recorded_by').all()
@@ -87,12 +87,14 @@ class FeedbackListCreateView(generics.ListCreateAPIView):
 
 
 @api_view(['PATCH'])
-@permission_classes([IsAuthenticated, IsWaiterOrManager])
+@permission_classes([IsAuthenticated, NotMustChangePassword, IsWaiterOrManager])
 def feedback_update_view(request, pk):
     """Update complaint status and action_taken with version conflict detection."""
     try:
         feedback = Feedback.objects.get(pk=pk)
     except Feedback.DoesNotExist:
+        return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+    if feedback.feedback_type != Feedback.COMPLAINT:
         return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
     serializer = FeedbackUpdateSerializer(data=request.data)
@@ -102,6 +104,8 @@ def feedback_update_view(request, pk):
     with transaction.atomic():
         # Lock the row
         locked = Feedback.objects.select_for_update().get(pk=pk)
+        if locked.feedback_type != Feedback.COMPLAINT:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
         if locked.version != client_version:
             return Response(
                 {'detail': 'Conflict: the record was modified by someone else. Please refresh.'},
@@ -119,7 +123,7 @@ def feedback_update_view(request, pk):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsManager])
+@permission_classes([IsAuthenticated, NotMustChangePassword, IsManager])
 def dashboard_view(request):
     """Aggregated stats for the manager dashboard."""
     qs = Feedback.objects.all()
@@ -183,7 +187,7 @@ def dashboard_view(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsManager])
+@permission_classes([IsAuthenticated, NotMustChangePassword, IsManager])
 def reports_view(request):
     """Filtered report with pagination."""
     qs = Feedback.objects.select_related('recorded_by').all()
@@ -197,7 +201,7 @@ def reports_view(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated, IsManager])
+@permission_classes([IsAuthenticated, NotMustChangePassword, IsManager])
 def reports_export_view(request):
     """Export filtered report as CSV."""
     qs = Feedback.objects.select_related('recorded_by').all()
@@ -210,7 +214,7 @@ def reports_export_view(request):
                      'Customer Name', 'Recorded By', 'Status', 'Action Taken',
                      'Version', 'Created At', 'Updated At', 'Resolved At'])
     for f in qs:
-        writer.writerow([
+        writer.writerow([_safe_csv_cell(value) for value in [
             f.id, f.feedback_type, f.category, f.description, f.rating,
             f.source, f.customer_name,
             f.recorded_by.full_name if f.recorded_by else '',
@@ -218,23 +222,32 @@ def reports_export_view(request):
             f.created_at.strftime('%Y-%m-%d %H:%M'),
             f.updated_at.strftime('%Y-%m-%d %H:%M'),
             f.resolved_at.strftime('%Y-%m-%d %H:%M') if f.resolved_at else '',
-        ])
+        ]])
     return response
 
 
 def _apply_report_filters(request, qs):
     """Apply query param filters to a feedback queryset."""
-    p = request.query_params
-    if p.get('date_from'):
-        qs = qs.filter(created_at__date__gte=p['date_from'])
-    if p.get('date_to'):
-        qs = qs.filter(created_at__date__lte=p['date_to'])
-    if p.get('category'):
-        qs = qs.filter(category=p['category'])
-    if p.get('status'):
-        qs = qs.filter(status=p['status'])
-    if p.get('feedback_type'):
-        qs = qs.filter(feedback_type=p['feedback_type'])
-    if p.get('source'):
-        qs = qs.filter(source=p['source'])
+    serializer = ReportFilterSerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    filters = serializer.validated_data
+    if filters.get('date_from'):
+        qs = qs.filter(created_at__date__gte=filters['date_from'])
+    if filters.get('date_to'):
+        qs = qs.filter(created_at__date__lte=filters['date_to'])
+    if filters.get('category'):
+        qs = qs.filter(category=filters['category'])
+    if filters.get('status'):
+        qs = qs.filter(status=filters['status'])
+    if filters.get('feedback_type'):
+        qs = qs.filter(feedback_type=filters['feedback_type'])
+    if filters.get('source'):
+        qs = qs.filter(source=filters['source'])
     return qs
+
+
+def _safe_csv_cell(value):
+    cell = '' if value is None else str(value)
+    if cell.startswith(('=', '+', '-', '@')):
+        return f"'{cell}"
+    return cell

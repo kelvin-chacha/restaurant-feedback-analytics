@@ -1,5 +1,11 @@
 """Tests for feedback permissions, rating limits and version conflicts."""
+import csv
+import io
+import os
+
+from django.core.management import call_command, CommandError
 from django.test import TestCase
+from django.test import override_settings
 from django.conf import settings
 from rest_framework.test import APIClient
 from rest_framework.authtoken.models import Token
@@ -34,6 +40,7 @@ class FeedbackPermissionsTest(TestCase):
 
     @patch('feedback.views.send_email')
     def test_public_contact_form_sends_email(self, send_email_mock):
+        self._auth(self.mgr_token)
         response = self.client.post('/api/contact/', {
             'full_name': 'Guest Example',
             'email': 'guest@example.com',
@@ -51,6 +58,7 @@ class FeedbackPermissionsTest(TestCase):
 
     @patch('feedback.views.send_email', return_value=False)
     def test_public_contact_form_reports_email_failure(self, send_email_mock):
+        self._auth(self.mgr_token)
         response = self.client.post('/api/contact/', {
             'full_name': 'Guest Example',
             'email': 'guest@example.com',
@@ -59,6 +67,15 @@ class FeedbackPermissionsTest(TestCase):
 
         self.assertEqual(response.status_code, 503)
         send_email_mock.assert_called_once()
+
+    def test_contact_form_requires_authentication(self):
+        response = self.client.post('/api/contact/', {
+            'full_name': 'Guest Example',
+            'email': 'guest@example.com',
+            'message': 'Could you confirm the reservation time?',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 401)
 
     def test_rating_above_5_rejected(self):
         self.client.credentials()
@@ -78,6 +95,34 @@ class FeedbackPermissionsTest(TestCase):
         resp = self.client.get('/api/dashboard/')
         self.assertEqual(resp.status_code, 200)
 
+    def test_waiter_cannot_access_manager_data_or_exports(self):
+        self._auth(self.waiter_token)
+        for path in (
+            '/api/dashboard/',
+            '/api/reports/',
+            '/api/reports/export/',
+            '/api/users/',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 403)
+
+    def test_must_change_password_blocks_private_endpoints(self):
+        self.manager.must_change_password = True
+        self.manager.save(update_fields=['must_change_password'])
+        self._auth(self.mgr_token)
+
+        for path in (
+            '/api/dashboard/',
+            '/api/reports/',
+            '/api/reports/export/',
+            '/api/users/',
+            '/api/feedback/',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 403)
+
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 200)
+
     def test_version_conflict(self):
         # Create a complaint
         fb = Feedback.objects.create(
@@ -95,3 +140,118 @@ class FeedbackPermissionsTest(TestCase):
             'status': 'RESOLVED', 'version': 1,
         }, format='json')
         self.assertEqual(resp2.status_code, 409)
+
+    def test_only_complaints_can_be_updated_and_extra_fields_are_rejected(self):
+        feedback = Feedback.objects.create(
+            feedback_type='FEEDBACK', category='TASTE', description='Good',
+            rating=5, source='WEBSITE',
+        )
+        complaint = Feedback.objects.create(
+            feedback_type='COMPLAINT', category='TASTE', description='Cold',
+            rating=2, source='WEBSITE', status='OPEN', version=1,
+        )
+        self._auth(self.waiter_token)
+
+        plain_feedback_response = self.client.patch(
+            f'/api/feedback/{feedback.id}/',
+            {'status': 'RESOLVED', 'version': 1},
+            format='json',
+        )
+        extra_field_response = self.client.patch(
+            f'/api/feedback/{complaint.id}/',
+            {'status': 'RESOLVED', 'version': 1, 'description': 'Changed'},
+            format='json',
+        )
+        valid_response = self.client.patch(
+            f'/api/feedback/{complaint.id}/',
+            {'status': 'RESOLVED', 'action_taken': 'Refunded.', 'version': 1},
+            format='json',
+        )
+
+        self.assertEqual(plain_feedback_response.status_code, 404)
+        self.assertEqual(extra_field_response.status_code, 400)
+        self.assertEqual(valid_response.status_code, 200)
+
+    def test_text_length_limits_and_control_character_stripping(self):
+        too_long_description = self.client.post('/api/public/feedback/', {
+            'feedback_type': 'FEEDBACK',
+            'category': 'TASTE',
+            'description': 'x' * 1001,
+            'rating': 5,
+        }, format='json')
+        too_long_name = self.client.post('/api/public/feedback/', {
+            'feedback_type': 'FEEDBACK',
+            'category': 'TASTE',
+            'description': 'Good food',
+            'customer_name': 'x' * 101,
+            'rating': 5,
+        }, format='json')
+        self.assertEqual(too_long_description.status_code, 400)
+        self.assertEqual(too_long_name.status_code, 400)
+
+        sanitized = self.client.post('/api/public/feedback/', {
+            'feedback_type': 'FEEDBACK',
+            'category': 'TASTE',
+            'description': 'Great\u0000 food',
+            'rating': 5,
+        }, format='json')
+        self.assertEqual(sanitized.status_code, 201)
+        self.assertEqual(Feedback.objects.get().description, 'Great food')
+
+    def test_action_taken_length_limit(self):
+        complaint = Feedback.objects.create(
+            feedback_type='COMPLAINT', category='TASTE', description='Cold',
+            rating=2, source='WEBSITE', status='OPEN', version=1,
+        )
+        self._auth(self.mgr_token)
+
+        response = self.client.patch(
+            f'/api/feedback/{complaint.id}/',
+            {'action_taken': 'x' * 1001, 'version': 1},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_report_filters_validate_choices_and_date_range(self):
+        self._auth(self.mgr_token)
+        invalid_category = self.client.get('/api/reports/?category=INVALID')
+        invalid_dates = self.client.get(
+            '/api/reports/?date_from=2026-02-01&date_to=2026-01-01',
+        )
+
+        self.assertEqual(invalid_category.status_code, 400)
+        self.assertEqual(invalid_dates.status_code, 400)
+
+    def test_csv_export_escapes_formula_cells(self):
+        Feedback.objects.create(
+            feedback_type='COMPLAINT',
+            category='OTHER',
+            description='=1+1',
+            rating=1,
+            source='WEBSITE',
+            customer_name='@SUM(1,2)',
+            action_taken='+cmd',
+        )
+        self._auth(self.mgr_token)
+
+        response = self.client.get('/api/reports/export/')
+
+        self.assertEqual(response.status_code, 200)
+        rows = list(csv.reader(io.StringIO(response.content.decode('utf-8'))))
+        self.assertEqual(rows[1][3], "'=1+1")
+        self.assertEqual(rows[1][6], "'@SUM(1,2)")
+        self.assertEqual(rows[1][9], "'+cmd")
+
+    @override_settings(DEBUG=False)
+    def test_seed_demo_refuses_to_run_in_production(self):
+        with self.assertRaises(CommandError):
+            call_command('seed_demo')
+
+    @override_settings(DEBUG=True)
+    def test_seed_demo_requires_environment_password_for_new_waiter(self):
+        self.waiter.delete()
+        with patch.dict(os.environ, {'DEMO_WAITER_PASSWORD': ''}):
+            with self.assertRaises(CommandError):
+                call_command('seed_demo')
+        self.assertFalse(User.objects.filter(email='waiter.demo@restaurant.com').exists())

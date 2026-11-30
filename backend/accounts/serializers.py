@@ -1,20 +1,37 @@
 """Serializers for accounts."""
+import re
+
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from .models import User
 
+CONTROL_CHARACTERS = re.compile(r'[\x00-\x1f\x7f-\x9f]')
+
+
+class StripControlCharactersMixin:
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        return CONTROL_CHARACTERS.sub('', value)
+
+
+class SafeCharField(StripControlCharactersMixin, serializers.CharField):
+    pass
+
+
+class SafeEmailField(StripControlCharactersMixin, serializers.EmailField):
+    pass
+
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True)
+    email = SafeEmailField()
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate(self, data):
         user = authenticate(username=data['email'], password=data['password'])
         if not user:
             raise serializers.ValidationError('Invalid email or password.')
-        if not user.is_active:
-            raise serializers.ValidationError('Account is deactivated.')
         data['user'] = user
         return data
 
@@ -27,6 +44,9 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class CreateWaiterSerializer(serializers.ModelSerializer):
+    full_name = SafeCharField(max_length=100)
+    email = SafeEmailField()
+
     class Meta:
         model = User
         fields = ['full_name', 'email']
@@ -54,33 +74,31 @@ class ChangePasswordSerializer(serializers.Serializer):
     new_password = serializers.CharField(write_only=True)
 
     def validate_new_password(self, value):
-        validate_password(value)
+        try:
+            validate_password(value, user=self.context['request'].user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages) from error
         return value
 
     def validate(self, data):
         user = self.context['request'].user
         if not user.check_password(data['old_password']):
-            raise serializers.ValidationError({'old_password': 'Wrong password.'})
+            raise serializers.ValidationError({'old_password': 'Invalid credentials.'})
         return data
 
 
 class ForgotPasswordSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    email = SafeEmailField()
 
 
 class VerifyOTPSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    otp = serializers.CharField(min_length=6, max_length=6)
-
-    def validate_otp(self, value):
-        if not value.isdigit():
-            raise serializers.ValidationError('Enter the 6-digit code.')
-        return value
+    email = SafeEmailField()
+    otp = SafeCharField(max_length=64)
 
 
 class ResetPasswordSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    token = serializers.CharField()
+    email = SafeEmailField()
+    token = SafeCharField()
     new_password = serializers.CharField(write_only=True)
 
 

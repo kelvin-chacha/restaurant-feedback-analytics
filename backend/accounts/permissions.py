@@ -5,13 +5,21 @@ from rest_framework.permissions import BasePermission
 class IsManager(BasePermission):
     """Allow only users with MANAGER role."""
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.role == 'MANAGER')
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.role == 'MANAGER'
+        )
 
 
 class IsWaiterOrManager(BasePermission):
     """Allow waiters and managers."""
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.role in ('WAITER', 'MANAGER'))
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.role in ('WAITER', 'MANAGER')
+        )
 
 
 class NotMustChangePassword(BasePermission):

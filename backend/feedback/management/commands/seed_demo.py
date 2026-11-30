@@ -1,7 +1,8 @@
 """Seed ~200 demo records across the last 6 months. Refuses to run with DEBUG=False."""
 import random
+import os
 from datetime import timedelta
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from django.utils import timezone
 from feedback.models import Feedback
@@ -51,17 +52,19 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
-            self.stderr.write(self.style.ERROR('Cannot run seed_demo when DEBUG is False.'))
-            return
+            raise CommandError('seed_demo is available only when DEBUG is true.')
 
         now = timezone.now()
 
         # Find or create a demo waiter for waiter-sourced feedback
         waiter = User.objects.filter(role=User.WAITER).first()
         if not waiter:
+            demo_password = os.environ.get('DEMO_WAITER_PASSWORD')
+            if not demo_password:
+                raise CommandError('DEMO_WAITER_PASSWORD must be set to create the demo waiter.')
             waiter = User.objects.create_user(
                 email='waiter.demo@restaurant.com',
-                password='DemoPassword123!',
+                password=demo_password,
                 full_name='Demo Waiter',
                 role=User.WAITER,
                 must_change_password=False,

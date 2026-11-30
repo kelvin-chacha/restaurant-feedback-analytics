@@ -1,7 +1,7 @@
 # Restaurant Customer Feedback and Complaint Analytics System - Progress
 
 ## Status Overview
-- Current Phase: Phases 1-6 Completed
+- Current Phase: Phases 1-7 Completed
 - Operating System: Linux
 - Backend: Django 4.x / DRF / PostgreSQL
 - Frontend: React / Vite / plain CSS
@@ -51,4 +51,12 @@
 - Phase 6: Render Email Delivery
   - Added Brevo HTTP API email delivery using Python standard-library urllib when an API key is configured
   - Preserved the Django email backend as the local and SMTP fallback
+  - Status: COMPLETE
+
+- Phase 7: Deployment Security Hardening
+  - Enabled production HTTPS/security headers, environment-driven host/CORS and admin settings, upload limits, and proxy-aware throttling
+  - Added 12-hour active-user tokens, per-email login lockout, and forced-password-change guards
+  - Restricted waiter access, bounded and sanitized inputs, validated report filters, and escaped formula-leading CSV cells
+  - Removed the demo waiter's hard-coded password and protected frontend sessions on 401/logout
+  - Added regression tests for authentication, permissions, serializers, filters, CSV safety, and input limits
   - Status: COMPLETE

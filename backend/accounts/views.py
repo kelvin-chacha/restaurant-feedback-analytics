@@ -2,6 +2,7 @@
 import secrets
 import string
 import hashlib
+import re
 from datetime import timedelta
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
@@ -27,6 +28,7 @@ from .serializers import (
 )
 from .permissions import IsManager, IsWaiterOrManager, NotMustChangePassword
 from .emails import send_email
+from .authentication import TOKEN_MAX_AGE
 
 
 class LoginThrottle(AnonRateThrottle):
@@ -41,6 +43,42 @@ PASSWORD_RESET_SIGNING_SALT = 'accounts.password_reset'
 PASSWORD_RESET_TOKEN_MAX_AGE = 10 * 60
 PASSWORD_RESET_OTP_MAX_ATTEMPTS = 5
 PASSWORD_RESET_GENERIC_ERROR = 'Invalid or expired reset code.'
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_LOCKOUT_SECONDS = 15 * 60
+LOGIN_GENERIC_ERROR = 'Invalid email or password.'
+
+
+def _login_cache_keys(email):
+    normalized_email = re.sub(
+        r'[\x00-\x1f\x7f-\x9f]',
+        '',
+        email,
+    ).strip().lower() if isinstance(email, str) else ''
+    email_hash = hashlib.sha256(normalized_email.encode('utf-8')).hexdigest()
+    return (
+        f'login-failures:{email_hash}',
+        f'login-lockout:{email_hash}',
+    )
+
+
+def _record_failed_login(email):
+    failures_key, lockout_key = _login_cache_keys(email)
+    if not cache.add(failures_key, 1, timeout=LOGIN_LOCKOUT_SECONDS):
+        try:
+            failures = cache.incr(failures_key)
+        except ValueError:
+            cache.set(failures_key, 1, timeout=LOGIN_LOCKOUT_SECONDS)
+            failures = 1
+    else:
+        failures = 1
+    if failures >= LOGIN_FAILURE_LIMIT:
+        cache.set(lockout_key, True, timeout=LOGIN_LOCKOUT_SECONDS)
+
+
+def _clear_login_failures(email):
+    failures_key, lockout_key = _login_cache_keys(email)
+    cache.delete(failures_key)
+    cache.delete(lockout_key)
 
 
 def _clear_reset_otp(user):
@@ -55,10 +93,24 @@ def _clear_reset_otp(user):
 @throttle_classes([LoginThrottle])
 def login_view(request):
     """Authenticate and return a token."""
+    submitted_email = request.data.get('email', '') if hasattr(request.data, 'get') else ''
+    _, lockout_key = _login_cache_keys(submitted_email)
+    if cache.get(lockout_key):
+        return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
+
     serializer = LoginSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
+    if not serializer.is_valid():
+        _record_failed_login(submitted_email)
+        return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
+
     user = serializer.validated_data['user']
-    token, _ = Token.objects.get_or_create(user=user)
+    _clear_login_failures(submitted_email)
+    token = Token.objects.filter(user=user).first()
+    if token and token.created <= timezone.now() - TOKEN_MAX_AGE:
+        token.delete()
+        token = None
+    if token is None:
+        token = Token.objects.create(user=user)
     return Response({
         'token': token.key,
         'user': UserSerializer(user).data,
@@ -223,7 +275,7 @@ def reset_password_view(request):
 
 class UsersListCreateView(generics.ListCreateAPIView):
     """Manager only: list all users and create waiters."""
-    permission_classes = [IsAuthenticated, IsManager]
+    permission_classes = [IsAuthenticated, NotMustChangePassword, IsManager]
     serializer_class = UserSerializer
     queryset = User.objects.all().order_by('full_name')
 
@@ -250,23 +302,25 @@ class UsersListCreateView(generics.ListCreateAPIView):
 
 
 @api_view(['PATCH'])
-@permission_classes([IsAuthenticated, IsManager])
+@permission_classes([IsAuthenticated, NotMustChangePassword, IsManager])
 def update_user_view(request, pk):
     """Activate or deactivate a user. Manager cannot deactivate himself."""
     try:
         user = User.objects.get(pk=pk)
     except User.DoesNotExist:
         return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
-    if user == request.user and not request.data.get('is_active', True):
-        return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
     serializer = UpdateUserSerializer(user, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
+    if user == request.user and serializer.validated_data.get('is_active') is False:
+        return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
     serializer.save()
+    if not user.is_active:
+        Token.objects.filter(user=user).delete()
     return Response(UserSerializer(user).data)
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated, IsManager])
+@permission_classes([IsAuthenticated, NotMustChangePassword, IsManager])
 def reset_user_password_view(request, pk):
     """Generate a new temporary password for a waiter."""
     try:

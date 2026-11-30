@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.error import URLError
 
 from django.contrib.auth.hashers import check_password
+from django.conf import settings
 from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase, override_settings
@@ -15,6 +16,8 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 from accounts.emails import send_email
 from accounts.models import User
+from accounts.serializers import LoginSerializer, ResetPasswordSerializer, UserSerializer
+from feedback.serializers import FeedbackSerializer
 
 
 @override_settings(
@@ -59,6 +62,111 @@ class AccountsTestCase(TestCase):
     def test_email_is_username(self):
         self.assertEqual(User.USERNAME_FIELD, 'email')
 
+    def test_login_errors_are_generic_and_lock_out_after_five_failures(self):
+        unknown = self.client.post(
+            '/api/auth/login/',
+            {'email': 'missing@test.com', 'password': 'wrong'},
+            format='json',
+        )
+        wrong_password = self.client.post(
+            '/api/auth/login/',
+            {'email': self.waiter.email, 'password': 'wrong'},
+            format='json',
+        )
+        self.assertEqual(unknown.status_code, 401)
+        self.assertEqual(unknown.data, wrong_password.data)
+
+        for _ in range(4):
+            wrong_password = self.client.post(
+                '/api/auth/login/',
+                {'email': self.waiter.email, 'password': 'wrong'},
+                format='json',
+            )
+        blocked_valid_password = self.client.post(
+            '/api/auth/login/',
+            {'email': self.waiter.email, 'password': 'testpass123'},
+            format='json',
+        )
+        self.assertEqual(wrong_password.status_code, 401)
+        self.assertEqual(blocked_valid_password.status_code, 401)
+        self.assertEqual(wrong_password.data, blocked_valid_password.data)
+
+        manager_login = self.client.post(
+            '/api/auth/login/',
+            {'email': self.manager.email, 'password': 'testpass123'},
+            format='json',
+        )
+        self.assertEqual(manager_login.status_code, 200)
+
+    def test_expired_tokens_are_rejected_and_deleted(self):
+        token = Token.objects.create(user=self.manager)
+        Token.objects.filter(pk=token.pk).update(
+            created=timezone.now() - timedelta(hours=12, seconds=1),
+        )
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+
+        response = self.client.get('/api/dashboard/')
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(Token.objects.filter(pk=token.pk).exists())
+
+    def test_inactive_users_tokens_are_rejected_and_deleted(self):
+        token = Token.objects.create(user=self.waiter)
+        self.waiter.is_active = False
+        self.waiter.save(update_fields=['is_active'])
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+
+        response = self.client.get('/api/feedback/')
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(Token.objects.filter(pk=token.pk).exists())
+
+    def test_inactive_users_cannot_log_in_with_generic_error(self):
+        self.waiter.is_active = False
+        self.waiter.save(update_fields=['is_active'])
+
+        response = self.client.post(
+            '/api/auth/login/',
+            {'email': self.waiter.email, 'password': 'testpass123'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data, {'detail': 'Invalid email or password.'})
+
+    def test_manager_cannot_deactivate_himself(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.patch(
+            f'/api/users/{self.manager.pk}/',
+            {'is_active': False},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.manager.refresh_from_db()
+        self.assertTrue(self.manager.is_active)
+
+    def test_must_change_password_blocks_admin_access(self):
+        self.manager.is_staff = True
+        self.manager.must_change_password = True
+        self.manager.save(update_fields=['is_staff', 'must_change_password'])
+        self.client.force_login(self.manager)
+
+        response = self.client.get(f'/{settings.ADMIN_URL}')
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_user_output_serializers_exclude_credentials_and_reset_fields(self):
+        sensitive_fields = {
+            'password', 'reset_otp_hash', 'reset_otp_expires',
+            'reset_otp_attempts', 'reset_otp_verified',
+        }
+        self.assertTrue(sensitive_fields.isdisjoint(UserSerializer().fields))
+        self.assertTrue(sensitive_fields.isdisjoint(FeedbackSerializer().fields))
+        self.assertTrue(LoginSerializer().fields['password'].write_only)
+        self.assertTrue(ResetPasswordSerializer().fields['new_password'].write_only)
+
     def test_forgot_password_response_is_generic_and_resend_is_limited(self):
         existing_response = self.request_otp()
         missing_response = self.request_otp('missing@test.com')
@@ -95,6 +203,15 @@ class AccountsTestCase(TestCase):
         wrong_otp = '000000' if actual_otp != '000000' else '000001'
 
         response = self.verify_otp(wrong_otp)
+
+        self.assertEqual(response.status_code, 400)
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.reset_otp_attempts, 1)
+
+    def test_non_numeric_otp_attempts_are_counted(self):
+        self.request_otp()
+
+        response = self.verify_otp('abc123')
 
         self.assertEqual(response.status_code, 400)
         self.waiter.refresh_from_db()

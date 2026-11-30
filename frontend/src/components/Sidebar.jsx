@@ -21,7 +21,7 @@ export default function Sidebar({ open, onClose }) {
   async function handleLogout() {
     onClose();
     await logout();
-    navigate('/');
+    navigate('/login');
   }
 
   return (

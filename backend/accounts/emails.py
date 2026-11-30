@@ -38,8 +38,7 @@ def send_email(to_email, subject, body):
             with urlopen(request, timeout=10) as response:
                 response.read()
         except (HTTPError, URLError, HTTPException, TimeoutError, OSError) as error:
-            detail = str(error).replace(api_key, '[redacted]')
-            logger.error('Brevo email request failed: %s', detail)
+            logger.error('Brevo email request failed: %s', type(error).__name__)
             return False
         return True
 

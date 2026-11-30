@@ -31,7 +31,7 @@ export default function Navbar() {
   const handleLogout = async () => {
     setOpen(false);
     await logout();
-    navigate('/');
+    navigate('/login');
   };
 
   // Public links
