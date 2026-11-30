@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Footer from './components/Footer';
 import Navbar from './components/Navbar';
@@ -8,18 +8,19 @@ import { useAuth } from './context/AuthContext';
 import useIdleLogout from './lib/useIdleLogout';
 import About from './pages/About';
 import ChangePassword from './pages/ChangePassword';
-import Complaints from './pages/Complaints';
 import Contact from './pages/Contact';
-import Dashboard from './pages/Dashboard';
 import Feedback from './pages/Feedback';
 import ForgotPassword from './pages/ForgotPassword';
 import Home from './pages/Home';
 import Login from './pages/Login';
-import Reports from './pages/Reports';
 import ResetPassword from './pages/ResetPassword';
 import Services from './pages/Services';
-import Users from './pages/Users';
-import WaiterRecord from './pages/WaiterRecord';
+
+const Complaints = lazy(() => import('./pages/Complaints'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Users = lazy(() => import('./pages/Users'));
+const WaiterRecord = lazy(() => import('./pages/WaiterRecord'));
 
 /* ============================================
    PUBLIC LAYOUT (with Navbar + Footer)
@@ -111,7 +112,8 @@ function AppRoutes() {
           <button type="button" onClick={staySignedIn}>Stay signed in</button>
         </dialog>
       )}
-      <Routes>
+      <Suspense fallback={<div className="loading-state"><span className="spinner" aria-label="Loading page" /></div>}>
+        <Routes>
         {/* Public */}
         <Route path="/" element={<HomePage />} />
         <Route path="/about" element={<PublicPage><About /></PublicPage>} />
@@ -159,7 +161,8 @@ function AppRoutes() {
         />
 
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </>
   );
 }

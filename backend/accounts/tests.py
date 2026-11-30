@@ -40,6 +40,13 @@ class AccountsTestCase(TestCase):
         )
         self.client = APIClient(enforce_csrf_checks=True)
         self.refresh_csrf()
+        email_thread_patch = patch(
+            'accounts.emails.threading.Thread.start',
+            autospec=True,
+            side_effect=lambda thread: thread.run(),
+        )
+        email_thread_patch.start()
+        self.addCleanup(email_thread_patch.stop)
 
     def refresh_csrf(self, client=None):
         client = client or self.client
@@ -550,6 +557,13 @@ class AccountsTestCase(TestCase):
         mock_urlopen.side_effect = URLError('request failed')
         with self.assertLogs('accounts.emails', level='ERROR') as logged:
             sent = send_email('guest@example.com', 'A subject', 'Plain text body')
-        self.assertFalse(sent)
-        self.assertTrue(any('request failed' in message for message in logged.output))
+        self.assertTrue(sent)
+        self.assertTrue(any('URLError' in message for message in logged.output))
         self.assertTrue(all('brevo-secret' not in message for message in logged.output))
+
+    @patch('accounts.emails.threading.Thread')
+    def test_email_delivery_uses_a_daemon_thread(self, thread_class):
+        send_email('guest@example.com', 'A subject', 'Plain text body')
+
+        self.assertTrue(thread_class.call_args.kwargs['daemon'])
+        thread_class.return_value.start.assert_called_once()

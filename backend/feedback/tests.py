@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from unittest.mock import patch
 from .models import Feedback
+from .services import DASHBOARD_CACHE_KEY
 
 
 class FeedbackPermissionsTest(TestCase):
@@ -109,6 +110,86 @@ class FeedbackPermissionsTest(TestCase):
         self._auth(self.manager)
         resp = self.client.get('/api/dashboard/')
         self.assertEqual(resp.status_code, 200)
+
+    def test_feedback_create_and_update_clear_dashboard_cache(self):
+        self._auth(self.manager)
+        cache.set(DASHBOARD_CACHE_KEY, {'stale': True}, timeout=60)
+        with self.captureOnCommitCallbacks(execute=True):
+            created = self.client.post('/api/public/feedback/', {
+                'feedback_type': 'COMPLAINT',
+                'category': 'TASTE',
+                'description': 'Cold meal',
+                'rating': 2,
+            }, format='json')
+        self.assertEqual(created.status_code, 201)
+        self.assertIsNone(cache.get(DASHBOARD_CACHE_KEY))
+
+        complaint = Feedback.objects.latest('id')
+        cache.set(DASHBOARD_CACHE_KEY, {'stale': True}, timeout=60)
+        with self.captureOnCommitCallbacks(execute=True):
+            updated = self.client.patch(
+                f'/api/feedback/{complaint.pk}/',
+                {'status': Feedback.RESOLVED, 'version': complaint.version},
+                format='json',
+            )
+        self.assertEqual(updated.status_code, 200)
+        self.assertIsNone(cache.get(DASHBOARD_CACHE_KEY))
+
+    def test_health_endpoint_returns_only_ok_status(self):
+        response = self.client.get('/api/health/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {'status': 'ok'})
+
+    def test_feedback_list_has_fixed_query_count_and_caps_page_size(self):
+        Feedback.objects.bulk_create([
+            Feedback(
+                feedback_type=Feedback.FEEDBACK,
+                category=Feedback.TASTE,
+                description=f'Feedback {index}',
+                rating=5,
+                source=Feedback.WEBSITE,
+            )
+            for index in range(101)
+        ])
+        self._auth(self.waiter)
+
+        with self.assertNumQueries(7):
+            response = self.client.get('/api/feedback/?page_size=101')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['results']), 100)
+
+    def test_complaint_list_has_fixed_query_count(self):
+        Feedback.objects.create(
+            feedback_type=Feedback.COMPLAINT,
+            category=Feedback.TASTE,
+            description='Cold meal',
+            rating=2,
+            source=Feedback.WEBSITE,
+            status=Feedback.OPEN,
+        )
+        self._auth(self.waiter)
+
+        with self.assertNumQueries(7):
+            response = self.client.get('/api/feedback/?feedback_type=COMPLAINT')
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_reports_list_has_fixed_query_count(self):
+        Feedback.objects.create(
+            feedback_type=Feedback.FEEDBACK,
+            category=Feedback.TASTE,
+            description='Fresh meal',
+            rating=5,
+            source=Feedback.WEBSITE,
+        )
+        self._auth(self.manager)
+
+        with self.assertNumQueries(7):
+            response = self.client.get('/api/reports/')
+
+        self.assertEqual(response.status_code, 200)
 
     def test_waiter_cannot_access_manager_data_or_exports(self):
         self._auth(self.waiter)
@@ -264,7 +345,7 @@ class FeedbackPermissionsTest(TestCase):
         response = self.client.get('/api/reports/export/')
 
         self.assertEqual(response.status_code, 200)
-        rows = list(csv.reader(io.StringIO(response.content.decode('utf-8'))))
+        rows = list(csv.reader(io.StringIO(b''.join(response.streaming_content).decode('utf-8'))))
         rows_by_description = {row[3]: row for row in rows[1:]}
         self.assertEqual(rows_by_description["'=1+1"][6], "'@SUM(1,2)")
         self.assertEqual(rows_by_description["'=1+1"][9], "'+cmd")

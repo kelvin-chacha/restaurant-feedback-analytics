@@ -74,3 +74,5 @@
 - Status: COMPLETE — frontend build and all 47 backend tests pass
 - Block C: Hardened production settings, input handling, CSV output, demo seeding, and security scanning
 - Status: COMPLETE — frontend build and all 47 backend tests pass
+- Block D: Added cached database analytics, optimized lists, streaming export, async email, health, and lazy page chunks
+- Status: COMPLETE — all 53 backend tests and the production frontend build pass

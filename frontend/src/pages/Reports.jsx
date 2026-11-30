@@ -34,8 +34,13 @@ export default function Reports() {
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const reportPanelRef = useRef(null);
+  const requestControllerRef = useRef(null);
+  const filterDebounceRef = useRef(null);
 
   const loadReport = useCallback(async (activeFilters = emptyFilters) => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     setLoading(true);
     setError('');
     try {
@@ -45,7 +50,10 @@ export default function Reports() {
       let firstPage = true;
 
       while (nextUrl) {
-        const { data } = await client.get(nextUrl, firstPage ? { params } : undefined);
+        const { data } = await client.get(nextUrl, {
+          ...(firstPage ? { params } : {}),
+          signal: controller.signal,
+        });
         allRecords.push(...(data.results || []));
         nextUrl = data.next;
         firstPage = false;
@@ -56,13 +64,17 @@ export default function Reports() {
       setGeneratedAt(new Date());
       setLoaded(true);
     } catch (requestError) {
-      setError(errorMessage(requestError));
+      if (!controller.signal.aborted) setError(errorMessage(requestError));
     } finally {
-      setLoading(false);
+      if (requestControllerRef.current === controller) setLoading(false);
     }
   }, []);
 
   useEffect(() => { loadReport(); }, [loadReport]);
+  useEffect(() => () => {
+    window.clearTimeout(filterDebounceRef.current);
+    requestControllerRef.current?.abort();
+  }, []);
 
   const summary = useMemo(() => summarize(records), [records]);
   const monthlyData = useMemo(() => buildMonthlyData(records), [records]);
@@ -75,7 +87,14 @@ export default function Reports() {
 
   function applyFilters(event) {
     event.preventDefault();
-    loadReport(filters);
+    window.clearTimeout(filterDebounceRef.current);
+    filterDebounceRef.current = window.setTimeout(() => loadReport(filters), 400);
+  }
+
+  function clearFilters() {
+    setFilters(emptyFilters);
+    window.clearTimeout(filterDebounceRef.current);
+    filterDebounceRef.current = window.setTimeout(() => loadReport(emptyFilters), 400);
   }
 
   async function exportCsv() {
@@ -165,8 +184,8 @@ export default function Reports() {
           <label><span className="form-label">Source</span><select className="form-input" value={filters.source} onChange={(event) => setFilters({ ...filters, source: event.target.value })}><option value="">All sources</option><option value="WEBSITE">Website</option><option value="WAITER">Waiter</option></select></label>
         </div>
         <div className="report-actions">
-          <button className="btn btn-primary" type="submit" disabled={loading}>{loading ? 'Applying…' : 'Apply filters'}</button>
-          <button className="btn btn-secondary" type="button" disabled={loading} onClick={() => { setFilters(emptyFilters); loadReport(emptyFilters); }}>Clear</button>
+          <button className="btn btn-primary" type="submit">{loading ? 'Applying…' : 'Apply filters'}</button>
+          <button className="btn btn-secondary" type="button" onClick={clearFilters}>Clear</button>
           <button className="btn btn-secondary" type="button" onClick={exportCsv} disabled={exportingCsv}>{exportingCsv ? 'Preparing CSV…' : 'Export CSV'}</button>
           <button className="btn btn-secondary" type="button" onClick={() => window.print()}>Print</button>
         </div>

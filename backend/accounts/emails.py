@@ -1,6 +1,7 @@
 """Centralised email sending. Change provider here when needed."""
 import json
 import logging
+import threading
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -12,7 +13,7 @@ logger = logging.getLogger(__name__)
 BREVO_EMAIL_URL = 'https://api.brevo.com/v3/smtp/email'
 
 
-def send_email(to_email, subject, body):
+def _send_email(to_email, subject, body):
     """Send plain text email via Brevo when configured, otherwise use Django mail."""
     api_key = settings.BREVO_API_KEY
     if api_key:
@@ -47,5 +48,26 @@ def send_email(to_email, subject, body):
         message=body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         recipient_list=[to_email],
-        fail_silently=True,
+        fail_silently=False,
     ))
+
+
+def _send_email_in_background(to_email, subject, body):
+    try:
+        _send_email(to_email, subject, body)
+    except Exception as error:
+        logger.error('Email delivery failed: %s', type(error).__name__)
+
+
+def send_email(to_email, subject, body):
+    thread = threading.Thread(
+        target=_send_email_in_background,
+        args=(to_email, subject, body),
+        daemon=True,
+    )
+    try:
+        thread.start()
+    except Exception as error:
+        logger.error('Unable to start email delivery: %s', type(error).__name__)
+        return False
+    return True
