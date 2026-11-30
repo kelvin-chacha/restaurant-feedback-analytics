@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useCallback, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Footer from './components/Footer';
 import Navbar from './components/Navbar';
 import ProtectedRoute from './components/ProtectedRoute';
 import Sidebar from './components/Sidebar';
+import { useAuth } from './context/AuthContext';
+import useIdleLogout from './lib/useIdleLogout';
 import About from './pages/About';
 import ChangePassword from './pages/ChangePassword';
 import Complaints from './pages/Complaints';
@@ -84,6 +86,31 @@ function StaffPage({ children, role }) {
 export default function App() {
   return (
     <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+}
+
+function AppRoutes() {
+  const { user, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const expireSession = useCallback(() => {
+    logout().then(
+      () => navigate('/login', { replace: true, state: { sessionExpired: true } }),
+      () => navigate('/login', { replace: true, state: { sessionExpired: true } }),
+    );
+  }, [logout, navigate]);
+  const { showWarning, staySignedIn } = useIdleLogout(Boolean(user), expireSession);
+
+  return (
+    <>
+      {showWarning && (
+        <dialog open aria-modal="true" aria-labelledby="idle-session-title">
+          <p id="idle-session-title">Your session will expire in one minute due to inactivity.</p>
+          <button type="button" onClick={staySignedIn}>Stay signed in</button>
+        </dialog>
+      )}
       <Routes>
         {/* Public */}
         <Route path="/" element={<HomePage />} />
@@ -93,7 +120,15 @@ export default function App() {
         <Route path="/feedback" element={<PublicPage><Feedback /></PublicPage>} />
 
         {/* Auth pages use the public navigation and footer */}
-        <Route path="/login" element={<PublicPage centered><Login /></PublicPage>} />
+        <Route
+          path="/login"
+          element={(
+            <PublicPage centered>
+              {location.state?.sessionExpired && <p role="status">Your session has expired.</p>}
+              <Login />
+            </PublicPage>
+          )}
+        />
         <Route path="/forgot-password" element={<PublicPage centered><ForgotPassword /></PublicPage>} />
         <Route path="/reset-password" element={<PublicPage centered><ResetPassword /></PublicPage>} />
 
@@ -125,6 +160,6 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }

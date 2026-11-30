@@ -1,39 +1,53 @@
-// Global auth state: user, token, login, logout
-import { createContext, useContext, useState, useEffect } from 'react';
-import client from '../api/client';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import client, { initializeCsrf } from '../api/client';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => localStorage.getItem('token'));
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (token) {
-      client.get('/api/auth/me/')
-        .then(res => setUser(res.data))
-        .catch(() => { setToken(null); localStorage.removeItem('token'); })
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
+    let active = true;
+    const clearUser = () => {
+      if (active) setUser(null);
+    };
+    window.addEventListener('auth:unauthorized', clearUser);
+
+    initializeCsrf()
+      .then(() => client.get('/api/auth/me/', { skipLoginRedirect: true }))
+      .then((response) => {
+        if (active) setUser(response.data);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      window.removeEventListener('auth:unauthorized', clearUser);
+    };
+  }, []);
+
+  const login = useCallback((_legacyToken, userData) => {
+    setUser(userData || _legacyToken);
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await client.post('/api/auth/logout/');
+    } catch (error) {
+      if (error.response?.status !== 401) throw error;
+    } finally {
+      setUser(null);
     }
-  }, [token]);
+  }, []);
 
-  const login = (tokenValue, userData) => {
-    localStorage.setItem('token', tokenValue);
-    setToken(tokenValue);
-    setUser(userData);
-  };
-
-  const logout = async () => {
-    try { await client.post('/api/auth/logout/'); } catch {}
-    localStorage.removeItem('token');
-    setToken(null);
-    setUser(null);
-  };
-
-  const updateUser = (u) => setUser(u);
+  const updateUser = useCallback((nextUser) => setUser(nextUser), []);
+  const token = user ? 'session' : null;
 
   return (
     <AuthContext.Provider value={{ user, token, loading, login, logout, updateUser }}>

@@ -2,21 +2,23 @@
 import secrets
 import string
 import hashlib
-import re
+import time
 from datetime import timedelta
+from django.contrib.auth import login as auth_login, logout as auth_logout, update_session_auth_hash
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core import signing
 from django.db import transaction
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.utils import timezone
 from rest_framework import status, generics
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.authtoken.models import Token
 from rest_framework.throttling import AnonRateThrottle
 
 from .models import User
@@ -28,7 +30,6 @@ from .serializers import (
 )
 from .permissions import IsManager, IsWaiterOrManager, NotMustChangePassword
 from .emails import send_email
-from .authentication import TOKEN_MAX_AGE
 
 
 class LoginThrottle(AnonRateThrottle):
@@ -48,39 +49,6 @@ LOGIN_LOCKOUT_SECONDS = 15 * 60
 LOGIN_GENERIC_ERROR = 'Invalid email or password.'
 
 
-def _login_cache_keys(email):
-    normalized_email = re.sub(
-        r'[\x00-\x1f\x7f-\x9f]',
-        '',
-        email,
-    ).strip().lower() if isinstance(email, str) else ''
-    email_hash = hashlib.sha256(normalized_email.encode('utf-8')).hexdigest()
-    return (
-        f'login-failures:{email_hash}',
-        f'login-lockout:{email_hash}',
-    )
-
-
-def _record_failed_login(email):
-    failures_key, lockout_key = _login_cache_keys(email)
-    if not cache.add(failures_key, 1, timeout=LOGIN_LOCKOUT_SECONDS):
-        try:
-            failures = cache.incr(failures_key)
-        except ValueError:
-            cache.set(failures_key, 1, timeout=LOGIN_LOCKOUT_SECONDS)
-            failures = 1
-    else:
-        failures = 1
-    if failures >= LOGIN_FAILURE_LIMIT:
-        cache.set(lockout_key, True, timeout=LOGIN_LOCKOUT_SECONDS)
-
-
-def _clear_login_failures(email):
-    failures_key, lockout_key = _login_cache_keys(email)
-    cache.delete(failures_key)
-    cache.delete(lockout_key)
-
-
 def _clear_reset_otp(user):
     user.reset_otp_hash = ''
     user.reset_otp_expires = None
@@ -88,31 +56,62 @@ def _clear_reset_otp(user):
     user.reset_otp_verified = False
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+@ensure_csrf_cookie
+def csrf_view(request):
+    return Response({'detail': 'CSRF cookie set.'})
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def login_view(request):
-    """Authenticate and return a token."""
+    """Authenticate and create a cookie session."""
     submitted_email = request.data.get('email', '') if hasattr(request.data, 'get') else ''
-    _, lockout_key = _login_cache_keys(submitted_email)
-    if cache.get(lockout_key):
-        return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
+    email = submitted_email.strip() if isinstance(submitted_email, str) else ''
+    user = None
+    if email and '\x00' not in email:
+        user = User.objects.filter(email__iexact=email).first()
+
+    if user:
+        with transaction.atomic():
+            user = User.objects.select_for_update().get(pk=user.pk)
+            now = timezone.now()
+            if not user.is_active or (user.locked_until and user.locked_until > now):
+                return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
+            if user.locked_until:
+                user.failed_logins = 0
+                user.locked_until = None
+                user.save(update_fields=['failed_logins', 'locked_until'])
 
     serializer = LoginSerializer(data=request.data)
     if not serializer.is_valid():
-        _record_failed_login(submitted_email)
+        if user and user.is_active:
+            with transaction.atomic():
+                user = User.objects.select_for_update().get(pk=user.pk)
+                now = timezone.now()
+                if user.locked_until and user.locked_until > now:
+                    return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
+                user.failed_logins += 1
+                if user.failed_logins >= LOGIN_FAILURE_LIMIT:
+                    user.locked_until = now + timedelta(seconds=LOGIN_LOCKOUT_SECONDS)
+                user.save(update_fields=['failed_logins', 'locked_until'])
         return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
 
-    user = serializer.validated_data['user']
-    _clear_login_failures(submitted_email)
-    token = Token.objects.filter(user=user).first()
-    if token and token.created <= timezone.now() - TOKEN_MAX_AGE:
-        token.delete()
-        token = None
-    if token is None:
-        token = Token.objects.create(user=user)
+    authenticated_user = serializer.validated_data['user']
+    with transaction.atomic():
+        user = User.objects.select_for_update().get(pk=authenticated_user.pk)
+        now = timezone.now()
+        if not user.is_active or (user.locked_until and user.locked_until > now):
+            return Response({'detail': LOGIN_GENERIC_ERROR}, status=status.HTTP_401_UNAUTHORIZED)
+        user.failed_logins = 0
+        user.locked_until = None
+        user.save(update_fields=['failed_logins', 'locked_until'])
+
+    auth_login(request._request, user)
+    request.session['login_at'] = time.time()
     return Response({
-        'token': token.key,
         'user': UserSerializer(user).data,
     })
 
@@ -120,8 +119,8 @@ def login_view(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def logout_view(request):
-    """Delete the user's token."""
-    request.user.auth_token.delete()
+    """End the user's cookie session."""
+    auth_logout(request._request)
     return Response({'detail': 'Logged out successfully.'})
 
 
@@ -142,10 +141,8 @@ def change_password_view(request):
     user.set_password(serializer.validated_data['new_password'])
     user.must_change_password = False
     user.save()
-    # Refresh token
-    user.auth_token.delete()
-    token, _ = Token.objects.get_or_create(user=user)
-    return Response({'detail': 'Password changed.', 'token': token.key})
+    update_session_auth_hash(request._request, user)
+    return Response({'detail': 'Password changed.'})
 
 
 @api_view(['POST'])
@@ -269,7 +266,8 @@ def reset_password_view(request):
         user.must_change_password = False
         _clear_reset_otp(user)
         user.save()
-        Token.objects.filter(user=user).delete()
+        if request.user.is_authenticated and request.user.pk == user.pk:
+            update_session_auth_hash(request._request, user)
     return Response({'detail': 'Password reset successfully.'})
 
 
@@ -314,8 +312,6 @@ def update_user_view(request, pk):
     if user == request.user and serializer.validated_data.get('is_active') is False:
         return Response({'detail': 'You cannot deactivate your own account.'}, status=status.HTTP_400_BAD_REQUEST)
     serializer.save()
-    if not user.is_active:
-        Token.objects.filter(user=user).delete()
     return Response(UserSerializer(user).data)
 
 

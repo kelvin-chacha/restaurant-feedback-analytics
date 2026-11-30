@@ -67,3 +67,6 @@
   - Added run_dev.sh to start and stop both servers and print the detected Wi-Fi URL
   - Documented same-Wi-Fi phone testing as development-only
   - Status: COMPLETE
+
+- Block A: Completed cookie sessions, CSRF handling, idle logout, and login-lockout migration
+- Status: BLOCKED — backend tests cannot start because the environment lacks Whitenoise; frontend build passed

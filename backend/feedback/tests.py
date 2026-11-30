@@ -7,8 +7,8 @@ from django.core.management import call_command, CommandError
 from django.test import TestCase
 from django.test import override_settings
 from django.conf import settings
+from django.core.cache import cache
 from rest_framework.test import APIClient
-from rest_framework.authtoken.models import Token
 from accounts.models import User
 from unittest.mock import patch
 from .models import Feedback
@@ -16,7 +16,8 @@ from .models import Feedback
 
 class FeedbackPermissionsTest(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        cache.clear()
+        self.client = APIClient(enforce_csrf_checks=True)
         self.manager = User.objects.create_user(
             email='mgr@test.com', password='pass1234A', full_name='Manager',
             role=User.MANAGER, must_change_password=False,
@@ -25,11 +26,24 @@ class FeedbackPermissionsTest(TestCase):
             email='waiter@test.com', password='pass1234A', full_name='Waiter',
             role=User.WAITER, must_change_password=False,
         )
-        self.mgr_token = Token.objects.create(user=self.manager)
-        self.waiter_token = Token.objects.create(user=self.waiter)
+        self.refresh_csrf()
 
-    def _auth(self, token):
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+    def refresh_csrf(self):
+        response = self.client.get('/api/auth/csrf/')
+        self.assertEqual(response.status_code, 200)
+        self.client.credentials(
+            HTTP_X_CSRFTOKEN=self.client.cookies[settings.CSRF_COOKIE_NAME].value,
+        )
+
+    def _auth(self, user):
+        self.refresh_csrf()
+        response = self.client.post(
+            '/api/auth/login/',
+            {'email': user.email, 'password': 'pass1234A'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.refresh_csrf()
 
     def test_public_feedback_allowed(self):
         resp = self.client.post('/api/public/feedback/', {
@@ -40,7 +54,7 @@ class FeedbackPermissionsTest(TestCase):
 
     @patch('feedback.views.send_email')
     def test_public_contact_form_sends_email(self, send_email_mock):
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
         response = self.client.post('/api/contact/', {
             'full_name': 'Guest Example',
             'email': 'guest@example.com',
@@ -58,7 +72,7 @@ class FeedbackPermissionsTest(TestCase):
 
     @patch('feedback.views.send_email', return_value=False)
     def test_public_contact_form_reports_email_failure(self, send_email_mock):
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
         response = self.client.post('/api/contact/', {
             'full_name': 'Guest Example',
             'email': 'guest@example.com',
@@ -79,6 +93,7 @@ class FeedbackPermissionsTest(TestCase):
 
     def test_rating_above_5_rejected(self):
         self.client.credentials()
+        self.refresh_csrf()
         resp = self.client.post('/api/public/feedback/', {
             'feedback_type': 'FEEDBACK', 'category': 'TASTE',
             'description': 'Too good', 'rating': 6,
@@ -86,17 +101,17 @@ class FeedbackPermissionsTest(TestCase):
         self.assertEqual(resp.status_code, 400)
 
     def test_dashboard_requires_manager(self):
-        self._auth(self.waiter_token)
+        self._auth(self.waiter)
         resp = self.client.get('/api/dashboard/')
         self.assertEqual(resp.status_code, 403)
 
     def test_dashboard_accessible_by_manager(self):
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
         resp = self.client.get('/api/dashboard/')
         self.assertEqual(resp.status_code, 200)
 
     def test_waiter_cannot_access_manager_data_or_exports(self):
-        self._auth(self.waiter_token)
+        self._auth(self.waiter)
         for path in (
             '/api/dashboard/',
             '/api/reports/',
@@ -109,7 +124,7 @@ class FeedbackPermissionsTest(TestCase):
     def test_must_change_password_blocks_private_endpoints(self):
         self.manager.must_change_password = True
         self.manager.save(update_fields=['must_change_password'])
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
 
         for path in (
             '/api/dashboard/',
@@ -129,7 +144,7 @@ class FeedbackPermissionsTest(TestCase):
             feedback_type='COMPLAINT', category='TASTE', description='Cold',
             rating=2, source='WEBSITE', status='OPEN', version=1,
         )
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
         # Update with correct version - should work
         resp = self.client.patch(f'/api/feedback/{fb.id}/', {
             'status': 'IN_PROGRESS', 'version': 1,
@@ -150,7 +165,7 @@ class FeedbackPermissionsTest(TestCase):
             feedback_type='COMPLAINT', category='TASTE', description='Cold',
             rating=2, source='WEBSITE', status='OPEN', version=1,
         )
-        self._auth(self.waiter_token)
+        self._auth(self.waiter)
 
         plain_feedback_response = self.client.patch(
             f'/api/feedback/{feedback.id}/',
@@ -203,7 +218,7 @@ class FeedbackPermissionsTest(TestCase):
             feedback_type='COMPLAINT', category='TASTE', description='Cold',
             rating=2, source='WEBSITE', status='OPEN', version=1,
         )
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
 
         response = self.client.patch(
             f'/api/feedback/{complaint.id}/',
@@ -214,7 +229,7 @@ class FeedbackPermissionsTest(TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_report_filters_validate_choices_and_date_range(self):
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
         invalid_category = self.client.get('/api/reports/?category=INVALID')
         invalid_dates = self.client.get(
             '/api/reports/?date_from=2026-02-01&date_to=2026-01-01',
@@ -233,7 +248,7 @@ class FeedbackPermissionsTest(TestCase):
             customer_name='@SUM(1,2)',
             action_taken='+cmd',
         )
-        self._auth(self.mgr_token)
+        self._auth(self.manager)
 
         response = self.client.get('/api/reports/export/')
 

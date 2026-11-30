@@ -11,9 +11,9 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core import mail
 from django.core.cache import cache
+from django.contrib.sessions.models import Session
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 from accounts.emails import send_email
 from accounts.models import User
@@ -37,7 +37,27 @@ class AccountsTestCase(TestCase):
             email='waiter@test.com', password='testpass123', full_name='Test Waiter',
             role=User.WAITER, must_change_password=False,
         )
-        self.client = APIClient()
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.refresh_csrf()
+
+    def refresh_csrf(self, client=None):
+        client = client or self.client
+        response = client.get('/api/auth/csrf/')
+        self.assertEqual(response.status_code, 200)
+        csrf_cookie = client.cookies[settings.CSRF_COOKIE_NAME].value
+        client.credentials(HTTP_X_CSRFTOKEN=csrf_cookie)
+
+    def login_as(self, user, client=None):
+        client = client or self.client
+        self.refresh_csrf(client)
+        response = client.post(
+            '/api/auth/login/',
+            {'email': user.email, 'password': 'testpass123'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.refresh_csrf(client)
+        return response
 
     def request_otp(self, email='waiter@test.com'):
         response = self.client.post('/api/auth/forgot-password/', {'email': email}, format='json')
@@ -144,6 +164,9 @@ class AccountsTestCase(TestCase):
         self.assertEqual(wrong_password.status_code, 401)
         self.assertEqual(blocked_valid_password.status_code, 401)
         self.assertEqual(wrong_password.data, blocked_valid_password.data)
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.failed_logins, 5)
+        self.assertGreater(self.waiter.locked_until, timezone.now())
 
         manager_login = self.client.post(
             '/api/auth/login/',
@@ -151,29 +174,89 @@ class AccountsTestCase(TestCase):
             format='json',
         )
         self.assertEqual(manager_login.status_code, 200)
+        self.assertNotIn('token', manager_login.data)
 
-    def test_expired_tokens_are_rejected_and_deleted(self):
-        token = Token.objects.create(user=self.manager)
-        Token.objects.filter(pk=token.pk).update(
-            created=timezone.now() - timedelta(hours=12, seconds=1),
+    def test_login_sets_httponly_session_without_token(self):
+        response = self.client.post(
+            '/api/auth/login/',
+            {'email': self.manager.email, 'password': 'testpass123'},
+            format='json',
         )
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
 
-        response = self.client.get('/api/dashboard/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('token', response.data)
+        self.assertTrue(response.cookies[settings.SESSION_COOKIE_NAME]['httponly'])
+        self.assertEqual(
+            int(response.cookies[settings.SESSION_COOKIE_NAME]['max-age']),
+            settings.SESSION_COOKIE_AGE,
+        )
+
+    def test_idle_expired_session_is_rejected(self):
+        self.login_as(self.manager)
+        session = self.client.session
+        session.set_expiry(-1)
+        session.save()
+
+        response = self.client.get('/api/auth/me/')
 
         self.assertEqual(response.status_code, 401)
-        self.assertFalse(Token.objects.filter(pk=token.pk).exists())
+        self.assertEqual(settings.SESSION_COOKIE_AGE, settings.SESSION_IDLE_MINUTES * 60)
+        self.assertTrue(settings.SESSION_SAVE_EVERY_REQUEST)
 
-    def test_inactive_users_tokens_are_rejected_and_deleted(self):
-        token = Token.objects.create(user=self.waiter)
+    def test_sessions_older_than_twelve_hours_are_flushed(self):
+        self.login_as(self.manager)
+        session_key = self.client.cookies[settings.SESSION_COOKIE_NAME].value
+        session = self.client.session
+        session['login_at'] = time.time() - (12 * 60 * 60) - 1
+        session.save()
+
+        response = self.client.get('/api/auth/me/')
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(Session.objects.filter(session_key=session_key).exists())
+
+    def test_deactivated_users_existing_sessions_are_rejected(self):
+        self.login_as(self.waiter)
+        session_key = self.client.cookies[settings.SESSION_COOKIE_NAME].value
         self.waiter.is_active = False
         self.waiter.save(update_fields=['is_active'])
-        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
 
         response = self.client.get('/api/feedback/')
 
         self.assertEqual(response.status_code, 401)
-        self.assertFalse(Token.objects.filter(pk=token.pk).exists())
+        self.assertFalse(Session.objects.filter(session_key=session_key).exists())
+
+    def test_csrf_is_required_for_writes(self):
+        client = APIClient(enforce_csrf_checks=True)
+        response = client.post(
+            '/api/auth/login/',
+            {'email': self.manager.email, 'password': 'testpass123'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 403)
+
+        self.login_as(self.manager)
+        self.client.credentials()
+        response = self.client.post('/api/auth/logout/', {}, format='json')
+        self.assertEqual(response.status_code, 403)
+
+    def test_password_change_keeps_current_session_and_invalidates_others(self):
+        other_client = APIClient(enforce_csrf_checks=True)
+        self.login_as(self.waiter, other_client)
+        self.login_as(self.waiter)
+
+        response = self.client.post(
+            '/api/auth/change-password/',
+            {
+                'current_password': 'testpass123',
+                'new_password': 'Updated-Password!2026',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 200)
+        self.assertEqual(other_client.get('/api/auth/me/').status_code, 401)
 
     def test_inactive_users_cannot_log_in_with_generic_error(self):
         self.waiter.is_active = False
@@ -189,7 +272,7 @@ class AccountsTestCase(TestCase):
         self.assertEqual(response.data, {'detail': 'Invalid email or password.'})
 
     def test_manager_cannot_deactivate_himself(self):
-        self.client.force_authenticate(user=self.manager)
+        self.login_as(self.manager)
 
         response = self.client.patch(
             f'/api/users/{self.manager.pk}/',
@@ -285,13 +368,14 @@ class AccountsTestCase(TestCase):
         self.assertEqual(self.waiter.reset_otp_attempts, 0)
         self.assertFalse(self.waiter.reset_otp_verified)
 
-    def test_verified_reset_token_can_only_be_used_once_and_logs_out_old_tokens(self):
+    def test_verified_reset_token_can_only_be_used_once_and_invalidates_old_sessions(self):
         self.request_otp()
         otp = self.otp_from_email()
         verification = self.verify_otp(otp)
         self.assertEqual(verification.status_code, 200)
         reset_token = verification.data['token']
-        old_token = Token.objects.create(user=self.waiter)
+        old_client = APIClient(enforce_csrf_checks=True)
+        self.login_as(self.waiter, old_client)
         new_password = 'Reset-Password!2026-Valid'
         payload = {
             'email': self.waiter.email,
@@ -304,7 +388,7 @@ class AccountsTestCase(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(reused_response.status_code, 400)
-        self.assertFalse(Token.objects.filter(pk=old_token.pk).exists())
+        self.assertEqual(old_client.get('/api/auth/me/').status_code, 401)
         self.waiter.refresh_from_db()
         self.assertTrue(self.waiter.check_password(new_password))
         self.assertFalse(self.waiter.must_change_password)
@@ -328,7 +412,7 @@ class AccountsTestCase(TestCase):
         self.assertEqual(response.data['detail'], 'Invalid or expired password reset request.')
 
     def test_waiter_temporary_password_is_sent_through_email_helper(self):
-        self.client.force_authenticate(user=self.manager)
+        self.login_as(self.manager)
 
         response = self.client.post(
             '/api/users/',

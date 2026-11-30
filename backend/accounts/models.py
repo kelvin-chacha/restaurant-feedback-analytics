@@ -39,6 +39,8 @@ class User(AbstractUser):
     reset_otp_expires = models.DateTimeField(null=True, blank=True)
     reset_otp_attempts = models.PositiveSmallIntegerField(default=0)
     reset_otp_verified = models.BooleanField(default=False)
+    failed_logins = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['full_name']
