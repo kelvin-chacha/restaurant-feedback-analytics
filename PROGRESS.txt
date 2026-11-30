@@ -79,3 +79,4 @@
 - Block E: Rewrote deployment documentation, pinned dependencies, removed empty folders and unused imports, and applied migrations
 - Status: BLOCKED — run_dev.sh could not start Vite because port 5173 was already occupied; live smoke checks could not complete
 - UI: centered form headings, shared alerts, mobile navigation colors, and custom confirmations; frontend build passed
+- PostgreSQL connection reuse now uses DB_CONN_MAX_AGE defaults of 0 in development and 60 in production; Django check and all 53 tests passed
