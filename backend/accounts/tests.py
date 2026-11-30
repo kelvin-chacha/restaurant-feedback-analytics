@@ -3,12 +3,14 @@ import json
 import re
 import time
 from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 from urllib.error import URLError
 
 from django.contrib.auth.hashers import check_password
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.core.management import call_command
 from django.core import mail
 from django.core.cache import cache
 from django.contrib.sessions.models import Session
@@ -567,3 +569,37 @@ class AccountsTestCase(TestCase):
 
         self.assertTrue(thread_class.call_args.kwargs['daemon'])
         thread_class.return_value.start.assert_called_once()
+
+
+class EnsureManagerCommandTests(TestCase):
+    def test_command_requires_configuration_creates_once_and_never_prints_password(self):
+        output = StringIO()
+        with patch.dict('os.environ', {
+            'MANAGER_EMAIL': '',
+            'MANAGER_FULL_NAME': '',
+            'MANAGER_PASSWORD': '',
+        }):
+            call_command('ensure_manager', stdout=output)
+        self.assertEqual(User.objects.count(), 0)
+
+        password = 'temporary-manager-pass'
+        environment = {
+            'MANAGER_EMAIL': 'new-manager@example.com',
+            'MANAGER_FULL_NAME': 'New Manager',
+            'MANAGER_PASSWORD': password,
+        }
+        output = StringIO()
+        with patch.dict('os.environ', environment):
+            call_command('ensure_manager', stdout=output)
+
+        manager = User.objects.get(email=environment['MANAGER_EMAIL'])
+        self.assertEqual(manager.role, User.MANAGER)
+        self.assertTrue(manager.must_change_password)
+        self.assertTrue(manager.check_password(password))
+        self.assertNotIn(password, output.getvalue())
+
+        output = StringIO()
+        with patch.dict('os.environ', environment):
+            call_command('ensure_manager', stdout=output)
+        self.assertEqual(User.objects.filter(role=User.MANAGER, is_active=True).count(), 1)
+        self.assertIn('already exists', output.getvalue())

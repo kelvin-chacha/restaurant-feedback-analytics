@@ -55,6 +55,6 @@ Run `cd backend && python manage.py create_manager` and follow the prompts to cr
 
 ## Deploy
 
-Deploy the backend on Render with the `backend` directory as its root and `bash build.sh` as its start command. Configure `CSRF_TRUSTED_ORIGINS` with the Netlify site address, plus `ALLOWED_HOSTS` and `FRONTEND_URL` for the deployed services.
+Deploy the backend on Render with the `backend` directory as its root. Set the Build Command to `bash build.sh` and the Start Command to `bash start.sh`. Configure `CSRF_TRUSTED_ORIGINS` with the Netlify site address, plus `ALLOWED_HOSTS` and `FRONTEND_URL` for the deployed services.
 
 Build `frontend` on Netlify with `npm run build` and publish `frontend/dist`. In `frontend/public/_redirects`, replace `RENDER_BACKEND_URL` with the deployed Render backend address. The `CSRF_TRUSTED_ORIGINS` value on Render must be the Netlify address.
