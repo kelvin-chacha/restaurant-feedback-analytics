@@ -4,6 +4,7 @@ from . import views
 from accounts.views import UsersListCreateView, update_user_view, reset_user_password_view
 
 urlpatterns = [
+    path('contact/', views.public_contact_view, name='public-contact'),
     path('public/feedback/', views.public_feedback_view, name='public-feedback'),
     path('feedback/', views.FeedbackListCreateView.as_view(), name='feedback-list'),
     path('feedback/<int:pk>/', views.feedback_update_view, name='feedback-update'),

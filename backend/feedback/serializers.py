@@ -56,3 +56,10 @@ class FeedbackUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Feedback
         fields = ['status', 'action_taken', 'version']
+
+
+class ContactMessageSerializer(serializers.Serializer):
+    full_name = serializers.CharField(max_length=255)
+    email = serializers.EmailField()
+    subject = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    message = serializers.CharField(max_length=5000)

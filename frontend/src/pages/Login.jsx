@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import client from '../api/client';
+import PasswordInput from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
 
@@ -31,26 +32,36 @@ export default function Login() {
   return (
     <section className="auth-container">
       <div className="auth-card">
-        <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-accent">Staff portal</p>
-        <h1 className="auth-title">Welcome back</h1>
-        <p className="auth-subtitle">Sign in to continue to your restaurant workspace.</p>
+        <h1 className="auth-title">Login</h1>
         {location.state?.passwordResetSuccess && (
           <div className="alert alert-success" role="status">Your password has been reset. You can now sign in.</div>
         )}
         <form onSubmit={submit}>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
           <div className="form-group">
-            <label className="form-label" htmlFor="email">Email address</label>
-            <input id="email" className="form-input" type="email" autoComplete="username" required value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} />
+            <label className="form-label" htmlFor="email">Email</label>
+            <div className="input-with-icon">
+              <InputIcon name="mail" />
+              <input id="email" className="form-input" type="email" autoComplete="username" required value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} />
+            </div>
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="password">Password</label>
-            <input id="password" className="form-input" type="password" autoComplete="current-password" required value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} />
+            <PasswordInput id="password" autoComplete="current-password" required leadingIcon value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} />
           </div>
-          <div className="mb-5 text-right"><Link to="/forgot-password" className="text-sm">Forgot password?</Link></div>
-          <button className="btn btn-primary w-full" type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+          <div className="login-forgot-link"><Link to="/forgot-password">Forgot password?</Link></div>
+          <button className="btn btn-primary full-width" type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Login'}</button>
         </form>
       </div>
     </section>
+  );
+}
+
+function InputIcon() {
+  return (
+    <svg className="input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </svg>
   );
 }

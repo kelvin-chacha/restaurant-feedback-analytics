@@ -1,93 +1,145 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
+  Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts';
+import StatusBadge from '../components/StatusBadge';
 import client from '../api/client';
-import { errorMessage, labelForCategory } from '../lib/format';
+import { displayDate, errorMessage, labelForCategory } from '../lib/format';
 
-const chartBlue = '#0077b6';
-const chartPalette = ['#0077b6', '#32a6d3', '#69bfdf', '#96d4e9', '#b6e2ef', '#4b8aa9', '#a8cbd7'];
+const chartBlue = '#0071e3';
+const chartPalette = ['#0071e3', '#5a9ff0', '#8e8e93', '#b6b6bd', '#d2d2d7', '#4b78ad'];
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null);
+  const [recent, setRecent] = useState([]);
   const [error, setError] = useState('');
+  const [recentError, setRecentError] = useState('');
 
   useEffect(() => {
     client.get('/api/dashboard/')
       .then(({ data }) => setStats(data))
       .catch((requestError) => setError(errorMessage(requestError)));
+    client.get('/api/reports/', { params: { feedback_type: 'COMPLAINT', page: 1 } })
+      .then(({ data }) => setRecent(data.results || []))
+      .catch((requestError) => setRecentError(errorMessage(requestError)));
   }, []);
 
+  const statusCounts = Object.fromEntries((stats?.complaints_by_status || []).map(({ status, count }) => [status, count]));
+  const resolvedCount = statusCounts.RESOLVED || 0;
+  const resolutionRate = stats?.total_complaints
+    ? (resolvedCount / stats.total_complaints) * 100
+    : 0;
+  const monthlyData = (stats?.monthly_data || []).map((item) => ({
+    ...item,
+    month: item.month ? new Date(`${item.month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'short' }) : '',
+  }));
+
   return (
-    <div>
+    <div className="staff-page-content dashboard-page">
       <header className="page-header">
-        <p className="mb-1 text-sm font-semibold uppercase tracking-widest text-accent">Restaurant overview</p>
+        <p className="eyebrow">Restaurant overview</p>
         <h1 className="page-title">Feedback dashboard</h1>
         <p className="page-subtitle">A clear view of guest sentiment and the issues that need attention.</p>
       </header>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
-      {!stats && !error ? <div className="py-12 text-center"><span className="spinner" aria-label="Loading dashboard" /></div> : null}
+      {!stats && !error && <div className="loading-state"><span className="spinner" aria-label="Loading dashboard" /></div>}
       {stats && (
         <>
-          <section className="stats-grid" aria-label="Key metrics">
+          <section className="stats-grid dashboard-stats" aria-label="Key metrics">
             <Metric label="Total feedback" value={stats.total_feedback} description="Guest compliments and suggestions" />
-            <Metric label="Complaints" value={stats.total_complaints} description="All recorded concerns" />
-            <Metric label="Open complaints" value={stats.open_complaints} description="Follow-up still needed" accent />
+            <Metric label="Total complaints" value={stats.total_complaints} description="All recorded concerns" />
+            <Metric label="Open complaints" value={stats.open_complaints} description="Follow-up still needed" />
             <Metric label="Average rating" value={`${Number(stats.avg_rating).toFixed(1)} / 5`} description={`${Number(stats.satisfaction_pct).toFixed(0)}% rated 4 or 5`} />
+            <Metric label="Resolution rate" value={`${resolutionRate.toFixed(0)}%`} description={`${resolvedCount} complaints resolved`} />
+            <Metric label="Avg. resolution time" value={`${Number(stats.avg_resolution_hours || 0).toFixed(1)} hrs`} description="For resolved complaints" />
           </section>
-          <section className="charts-grid">
-            <article className="card min-w-0">
-              <h2 className="mb-5 text-lg font-semibold text-text">Guest feedback over time</h2>
-              <div className="h-72">
+
+          <section className="charts-grid dashboard-charts" aria-label="Feedback analytics">
+            <article className="card chart-card">
+              <h2 className="section-title">Feedback over time</h2>
+              <div className="chart-area">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={stats.monthly_data || []} margin={{ top: 8, right: 8, left: -20, bottom: 4 }}>
+                  <BarChart data={monthlyData} margin={{ top: 8, right: 8, left: -20, bottom: 4 }}>
                     <CartesianGrid stroke="#e5e5ea" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#6e6e73' }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#6e6e73' }} />
+                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#8e8e93' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#8e8e93' }} />
                     <Tooltip />
                     <Bar dataKey="count" name="Entries" fill={chartBlue} radius={[5, 5, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </article>
-            <article className="card min-w-0">
-              <h2 className="mb-5 text-lg font-semibold text-text">Complaints by category</h2>
+
+            <article className="card chart-card">
+              <h2 className="section-title">Complaints by category</h2>
               {(stats.complaints_by_category || []).length ? (
-                <div className="h-72">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={stats.complaints_by_category} dataKey="count" nameKey="category" innerRadius={55} outerRadius={95} paddingAngle={3}>
-                        {stats.complaints_by_category.map((entry, index) => <Cell key={entry.category} fill={chartPalette[index % chartPalette.length]} />)}
-                      </Pie>
-                      <Tooltip formatter={(value, _name, item) => [value, labelForCategory(item.payload.category)]} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : <div className="flex h-72 items-center justify-center text-sm text-muted">No complaint data yet.</div>}
-              <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-                {(stats.complaints_by_category || []).map((item, index) => (
-                  <li className="flex items-center gap-2 text-sm text-muted" key={item.category}>
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: chartPalette[index % chartPalette.length] }} />
-                    {labelForCategory(item.category)} <span className="font-medium text-text">{item.count}</span>
-                  </li>
-                ))}
-              </ul>
+                <>
+                  <div className="chart-area">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={stats.complaints_by_category} dataKey="count" nameKey="category" innerRadius={55} outerRadius={95} paddingAngle={3}>
+                          {stats.complaints_by_category.map((entry, index) => <Cell key={entry.category} fill={chartPalette[index % chartPalette.length]} />)}
+                        </Pie>
+                        <Tooltip formatter={(value, _name, item) => [value, labelForCategory(item.payload.category)]} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <ul className="chart-legend">
+                    {stats.complaints_by_category.map((item, index) => (
+                      <li key={item.category}>
+                        <span className="legend-dot" style={{ backgroundColor: chartPalette[index % chartPalette.length] }} />
+                        {labelForCategory(item.category)} <strong>{item.count}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : <div className="chart-empty">No complaint data yet.</div>}
+            </article>
+
+            <article className="card chart-card chart-card-wide">
+              <h2 className="section-title">Average rating trend</h2>
+              <div className="chart-area chart-area-short">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={monthlyData} margin={{ top: 8, right: 12, left: -18, bottom: 4 }}>
+                    <CartesianGrid stroke="#e5e5ea" vertical={false} />
+                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#8e8e93' }} />
+                    <YAxis domain={[0, 5]} tick={{ fontSize: 12, fill: '#8e8e93' }} />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="avg_rating" name="Average rating" stroke={chartBlue} strokeWidth={3} dot={{ r: 4, fill: chartBlue }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
             </article>
           </section>
-          <section className="card">
-            <h2 className="mb-4 text-lg font-semibold text-text">Complaint status</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {(stats.complaints_by_status || []).map((item) => (
-                <div className="flex items-center justify-between rounded-card bg-surface px-4 py-3" key={item.status || 'none'}>
-                  <span className="text-sm font-medium text-muted">{item.status ? item.status.replace('_', ' ') : 'Unassigned'}</span>
-                  <span className="text-xl font-semibold text-text">{item.count}</span>
-                </div>
-              ))}
-              <div className="flex items-center justify-between rounded-card bg-surface px-4 py-3">
-                <span className="text-sm font-medium text-muted">Avg. resolution time</span>
-                <span className="text-xl font-semibold text-text">{Number(stats.avg_resolution_hours || 0).toFixed(1)} hrs</span>
+
+          <section className="card recent-complaints">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Guest care</p>
+                <h2 className="section-title">Recent complaints</h2>
               </div>
+              <Link className="text-link" to="/waiter/complaints">View complaints</Link>
+            </div>
+            {recentError && <div className="alert alert-error" role="alert">{recentError}</div>}
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Date</th><th>Guest</th><th>Category</th><th>Rating</th><th>Details</th><th>Status</th></tr></thead>
+                <tbody>
+                  {recent.map((item) => (
+                    <tr key={item.id}>
+                      <td>{displayDate(item.created_at)}</td>
+                      <td>{item.customer_name || 'Guest'}</td>
+                      <td>{labelForCategory(item.category)}</td>
+                      <td>{item.rating}/5</td>
+                      <td className="table-description">{item.description}</td>
+                      <td><StatusBadge status={item.status} /></td>
+                    </tr>
+                  ))}
+                  {!recent.length && !recentError && <tr><td colSpan="6" className="empty-table">No complaints recorded yet.</td></tr>}
+                </tbody>
+              </table>
             </div>
           </section>
         </>
@@ -96,11 +148,11 @@ export default function Dashboard() {
   );
 }
 
-function Metric({ label, value, description, accent }) {
+function Metric({ label, value, description }) {
   return (
     <article className="stat-card">
       <p className="stat-card-label">{label}</p>
-      <p className={`stat-card-value ${accent ? 'text-accent' : ''}`}>{value ?? '—'}</p>
+      <p className="stat-card-value">{value ?? '—'}</p>
       <p className="stat-card-sub">{description}</p>
     </article>
   );

@@ -13,8 +13,15 @@ export default function Users() {
   async function loadUsers() {
     setError('');
     try {
-      const { data } = await client.get('/api/users/');
-      setUsers(Array.isArray(data) ? data : data?.results || []);
+      const { data: firstPage } = await client.get('/api/users/');
+      const allUsers = Array.isArray(firstPage) ? firstPage : [...(firstPage.results || [])];
+      let next = firstPage.next;
+      while (next) {
+        const { data } = await client.get(next);
+        allUsers.push(...(data.results || []));
+        next = data.next;
+      }
+      setUsers(allUsers);
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -64,60 +71,113 @@ export default function Users() {
     }
   }
 
+  const staff = users.filter((user) => user.role !== 'MANAGER');
+  const active = staff.filter((user) => user.is_active).length;
+  const inactive = staff.length - active;
+
   return (
-    <div>
+    <div className="staff-page-content">
       <header className="page-header">
-        <p className="mb-1 text-sm font-semibold uppercase tracking-widest text-accent">Team administration</p>
+        <p className="eyebrow">Team administration</p>
         <h1 className="page-title">Staff accounts</h1>
         <p className="page-subtitle">Create waiter accounts and manage access for your team.</p>
       </header>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       {createdCredentials && (
-        <div className="alert alert-info" role="status">
-          <p className="font-semibold">{createdCredentials.user.full_name}’s temporary password</p>
-          <code className="my-1 block select-all font-mono">{createdCredentials.temp_password}</code>
-          <p className="text-sm">Share this securely. They’ll be asked to change it when they sign in.</p>
-          <button className="mt-2 text-sm font-semibold underline" type="button" onClick={() => setCreatedCredentials(null)}>Dismiss</button>
+        <div className="alert alert-info credential-alert" role="status">
+          <div>
+            <p className="credential-title">{createdCredentials.user.full_name}’s temporary password</p>
+            <code>{createdCredentials.temp_password}</code>
+            <p>Share this securely. They’ll be asked to change it when they sign in.</p>
+          </div>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={() => setCreatedCredentials(null)}>Dismiss</button>
         </div>
       )}
-      <div className="grid items-start gap-7 lg:grid-cols-[minmax(280px,0.75fr)_minmax(0,1.5fr)]">
-        <section className="card">
-          <h2 className="mb-4 text-lg font-semibold text-text">Add a waiter</h2>
-          <p className="mb-5 text-sm">A temporary password will be generated and sent to their email.</p>
+
+      <section className="stats-grid user-stats" aria-label="Staff summary">
+        <Metric label="Total staff" value={staff.length} />
+        <Metric label="Active" value={active} />
+        <Metric label="Inactive" value={inactive} />
+      </section>
+
+      <div className="users-layout">
+        <section className="card user-create-panel">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Team access</p>
+              <h2 className="section-title">Add a waiter</h2>
+            </div>
+          </div>
+          <p className="panel-description">A temporary password will be generated and sent to their email.</p>
           <form onSubmit={createWaiter}>
-            <div className="form-group"><label className="form-label" htmlFor="full_name">Full name</label><input id="full_name" className="form-input" required maxLength="255" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></div>
-            <div className="form-group"><label className="form-label" htmlFor="staff_email">Email address</label><input id="staff_email" className="form-input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <button className="btn btn-primary w-full" type="submit">Create account</button>
+            <div className="form-group">
+              <label className="form-label" htmlFor="full_name">Full name</label>
+              <input id="full_name" className="form-input" required maxLength="255" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="staff_email">Email address</label>
+              <input id="staff_email" className="form-input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            </div>
+            <button className="btn btn-primary full-width" type="submit">Create account</button>
           </form>
         </section>
-        <section>
-          <h2 className="mb-4 text-lg font-semibold text-text">Current team</h2>
-          {loading ? <div className="py-8 text-center"><span className="spinner" aria-label="Loading staff" /></div> : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Added</th><th className="no-print">Actions</th></tr></thead>
-                <tbody>
-                  {users.map((user) => (
-                    <tr key={user.id}>
-                      <td className="font-medium text-text">{user.full_name}<span className="ml-2 text-xs text-muted">{user.role === 'MANAGER' ? 'Manager' : 'Waiter'}</span></td>
-                      <td>{user.email}</td>
-                      <td><span className={`badge ${user.is_active ? 'badge-resolved' : 'badge-open'}`}>{user.is_active ? 'Active' : 'Inactive'}</span></td>
-                      <td>{displayDate(user.created_at)}</td>
-                      <td className="no-print">
-                        {user.role !== 'MANAGER' && <div className="flex flex-wrap gap-2">
-                          <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
-                          <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>
-                        </div>}
-                      </td>
-                    </tr>
-                  ))}
-                  {!users.length && <tr><td colSpan="5" className="py-8 text-center text-muted">No staff accounts found.</td></tr>}
-                </tbody>
-              </table>
+
+        <section className="team-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">People</p>
+              <h2 className="section-title">Current team</h2>
             </div>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={loadUsers} disabled={loading}>Refresh</button>
+          </div>
+          {loading ? <div className="loading-state"><span className="spinner" aria-label="Loading staff" /></div> : (
+            <>
+              <div className="table-wrap staff-table">
+                <table>
+                  <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Added</th><th className="no-print">Actions</th></tr></thead>
+                  <tbody>
+                    {users.map((user) => (
+                      <tr key={user.id}>
+                        <td className="table-primary-cell">{user.full_name}<span className="table-secondary-label">{user.role === 'MANAGER' ? 'Manager' : 'Waiter'}</span></td>
+                        <td>{user.email}</td>
+                        <td><span className={`badge ${user.is_active ? 'badge-resolved' : 'badge-open'}`}>{user.is_active ? 'Active' : 'Inactive'}</span></td>
+                        <td>{displayDate(user.created_at)}</td>
+                        <td className="no-print">
+                          {user.role !== 'MANAGER' && <div className="table-actions">
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>
+                          </div>}
+                        </td>
+                      </tr>
+                    ))}
+                    {!users.length && <tr><td colSpan="5" className="empty-table">No staff accounts found.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div className="staff-user-cards">
+                {users.map((user) => (
+                  <article className="card staff-user-card" key={user.id}>
+                    <div className="section-heading">
+                      <div><h3 className="user-card-name">{user.full_name}</h3><p className="user-card-email">{user.email}</p></div>
+                      <span className={`badge ${user.is_active ? 'badge-resolved' : 'badge-open'}`}>{user.is_active ? 'Active' : 'Inactive'}</span>
+                    </div>
+                    <p className="user-card-meta">{user.role === 'MANAGER' ? 'Manager' : 'Waiter'} · Added {displayDate(user.created_at)}</p>
+                    {user.role !== 'MANAGER' && <div className="table-actions">
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>
+                    </div>}
+                  </article>
+                ))}
+                {!users.length && <p className="empty-table">No staff accounts found.</p>}
+              </div>
+            </>
           )}
         </section>
       </div>
     </div>
   );
+}
+
+function Metric({ label, value }) {
+  return <article className="stat-card"><p className="stat-card-label">{label}</p><p className="stat-card-value">{value}</p></article>;
 }

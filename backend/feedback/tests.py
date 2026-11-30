@@ -1,8 +1,10 @@
 """Tests for feedback permissions, rating limits and version conflicts."""
 from django.test import TestCase
+from django.conf import settings
 from rest_framework.test import APIClient
 from rest_framework.authtoken.models import Token
 from accounts.models import User
+from unittest.mock import patch
 from .models import Feedback
 
 
@@ -29,6 +31,34 @@ class FeedbackPermissionsTest(TestCase):
             'description': 'Great food', 'rating': 5,
         })
         self.assertEqual(resp.status_code, 201)
+
+    @patch('feedback.views.send_email')
+    def test_public_contact_form_sends_email(self, send_email_mock):
+        response = self.client.post('/api/contact/', {
+            'full_name': 'Guest Example',
+            'email': 'guest@example.com',
+            'subject': 'Booking question',
+            'message': 'Could you confirm the reservation time?',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        send_email_mock.assert_called_once()
+        recipient, subject, body = send_email_mock.call_args.args
+        self.assertEqual(recipient, settings.DEFAULT_FROM_EMAIL)
+        self.assertEqual(subject, 'Restaurant contact form message')
+        self.assertIn('guest@example.com', body)
+        self.assertIn('Could you confirm the reservation time?', body)
+
+    @patch('feedback.views.send_email', return_value=False)
+    def test_public_contact_form_reports_email_failure(self, send_email_mock):
+        response = self.client.post('/api/contact/', {
+            'full_name': 'Guest Example',
+            'email': 'guest@example.com',
+            'message': 'Could you confirm the reservation time?',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 503)
+        send_email_mock.assert_called_once()
 
     def test_rating_above_5_rejected(self):
         self.client.credentials()

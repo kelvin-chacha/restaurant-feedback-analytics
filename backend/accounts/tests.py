@@ -194,6 +194,7 @@ class AccountsTestCase(TestCase):
 
         mock_urlopen.side_effect = URLError('request failed')
         with self.assertLogs('accounts.emails', level='ERROR') as logged:
-            send_email('guest@example.com', 'A subject', 'Plain text body')
+            sent = send_email('guest@example.com', 'A subject', 'Plain text body')
+        self.assertFalse(sent)
         self.assertTrue(any('request failed' in message for message in logged.output))
         self.assertTrue(all('brevo-secret' not in message for message in logged.output))

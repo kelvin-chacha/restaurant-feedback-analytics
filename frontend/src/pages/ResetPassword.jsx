@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import client from '../api/client';
+import PasswordInput from '../components/PasswordInput';
 import { errorMessage } from '../lib/format';
 
 export default function ResetPassword() {
@@ -38,49 +39,29 @@ export default function ResetPassword() {
   return (
     <section className="auth-container">
       <div className="auth-card">
-        <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-accent">Password recovery · Step 3 of 3</p>
-        <h1 className="auth-title">Choose a new password</h1>
-        <p className="auth-subtitle">Create a strong password for {email || 'your account'}.</p>
+        <h1 className="auth-title">Reset Password</h1>
         {!email || !token ? (
           <>
-            <div className="alert alert-error" role="alert">Your verification has expired or is missing. Request a new code to continue.</div>
-            <Link className="btn btn-primary w-full" to="/forgot-password">Start again</Link>
+            <div className="alert alert-error" role="alert">Verification expired. Request a new code.</div>
+            <Link className="btn btn-primary full-width" to="/forgot-password">Start again</Link>
           </>
         ) : (
           <form onSubmit={submit}>
             {error && <div className="alert alert-error" role="alert">{error}</div>}
             <div className="form-group">
               <label className="form-label" htmlFor="new-password">New password</label>
-              <input
-                id="new-password"
-                className="form-input"
-                type="password"
-                minLength="8"
-                required
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
+              <PasswordInput id="new-password" minLength={8} required autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="confirm-password">Confirm new password</label>
-              <input
-                id="confirm-password"
-                className="form-input"
-                type="password"
-                minLength="8"
-                required
-                autoComplete="new-password"
-                value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
-              />
+              <label className="form-label" htmlFor="confirm-password">Confirm password</label>
+              <PasswordInput id="confirm-password" minLength={8} required autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
             </div>
-            <button className="btn btn-primary w-full" type="submit" disabled={pending}>
-              {pending ? 'Updating…' : 'Reset password'}
+            <button className="btn btn-primary full-width" type="submit" disabled={pending}>
+              {pending ? 'Updating…' : 'Reset Password'}
             </button>
           </form>
         )}
-        <p className="mt-5 text-center text-sm"><Link to="/login">Back to sign in</Link></p>
+        <p className="auth-back-link"><Link to="/login">Back to sign in</Link></p>
       </div>
     </section>
   );

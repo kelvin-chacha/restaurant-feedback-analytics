@@ -40,12 +40,13 @@ def send_email(to_email, subject, body):
         except (HTTPError, URLError, HTTPException, TimeoutError, OSError) as error:
             detail = str(error).replace(api_key, '[redacted]')
             logger.error('Brevo email request failed: %s', detail)
-        return
+            return False
+        return True
 
-    send_mail(
+    return bool(send_mail(
         subject=subject,
         message=body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         recipient_list=[to_email],
         fail_silently=True,
-    )
+    ))

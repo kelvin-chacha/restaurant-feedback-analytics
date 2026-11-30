@@ -123,6 +123,7 @@ REST_FRAMEWORK = {
         'login': '20/minute',
         'forgot_password': '10/minute',
         'public_feedback': '30/minute',
+        'public_contact': '5/hour',
     },
 }
 

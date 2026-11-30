@@ -4,7 +4,7 @@
 - Current Phase: Phases 1-6 Completed
 - Operating System: Linux
 - Backend: Django 4.x / DRF / PostgreSQL
-- Frontend: React / Vite / Tailwind CSS
+- Frontend: React / Vite / plain CSS
 
 ## Phase Log
 - Phase 1: Backend Skeleton
@@ -36,7 +36,9 @@
   - Built public restaurant pages and customer feedback submission
   - Added staff login, password reset/change, waiter feedback recording and complaint follow-up
   - Added manager dashboard charts, filtered reports/CSV export, and staff account administration
-  - Frontend styling uses Tailwind CSS with the Vite plugin and sea-blue/white design tokens
+  - Redesigned responsive public pages and full-width staff pages with a fixed, mobile-drawer sidebar
+  - Added a throttled public contact form with email delivery and password visibility controls
+  - Frontend styling uses plain CSS, Recharts analytics, and the sea-blue/white design tokens
   - Kept the reports print stylesheet
   - Status: COMPLETE
 

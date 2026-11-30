@@ -2,6 +2,7 @@
 import csv
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import (
     Count, Avg, Q, F, ExpressionWrapper, DurationField,
@@ -17,16 +18,42 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
+from accounts.emails import send_email
 from accounts.permissions import IsManager, IsWaiterOrManager
 from .models import Feedback
 from .serializers import (
-    FeedbackSerializer, PublicFeedbackSerializer,
+    ContactMessageSerializer, FeedbackSerializer, PublicFeedbackSerializer,
     WaiterFeedbackCreateSerializer, FeedbackUpdateSerializer,
 )
 
 
 class PublicFeedbackThrottle(AnonRateThrottle):
     scope = 'public_feedback'
+
+
+class PublicContactThrottle(AnonRateThrottle):
+    scope = 'public_contact'
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@throttle_classes([PublicContactThrottle])
+def public_contact_view(request):
+    serializer = ContactMessageSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    message = serializer.validated_data
+    body = (
+        f"Name: {message['full_name']}\n"
+        f"Email: {message['email']}\n"
+        f"Subject: {message.get('subject') or '(not provided)'}\n\n"
+        f"{message['message']}"
+    )
+    if not send_email(settings.DEFAULT_FROM_EMAIL, 'Restaurant contact form message', body):
+        return Response(
+            {'detail': 'Unable to send your message right now. Please try again later.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return Response({'detail': 'Thank you. Your message has been sent.'}, status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])

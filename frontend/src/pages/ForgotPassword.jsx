@@ -68,30 +68,19 @@ export default function ForgotPassword() {
   return (
     <section className="auth-container">
       <div className="auth-card">
-        <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-accent">Password recovery · Step {step} of 3</p>
-        <h1 className="auth-title">{step === 1 ? 'Reset your password' : 'Verify your email'}</h1>
-        <p className="auth-subtitle">
-          {step === 1
-            ? 'Enter your account email and we’ll send a verification code if it’s registered.'
-            : `Enter the 6-digit code sent to ${email}.`}
-        </p>
+        <h1 className="auth-title">Forgot Password</h1>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         {notice && <div className="alert alert-info" role="status">{notice}</div>}
         {step === 1 ? (
           <form onSubmit={sendCode}>
             <div className="form-group">
-              <label className="form-label" htmlFor="reset-email">Email address</label>
-              <input
-                id="reset-email"
-                className="form-input"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
+              <label className="form-label" htmlFor="reset-email">Email</label>
+              <div className="input-with-icon">
+                <svg className="input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
+                <input id="reset-email" className="form-input" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+              </div>
             </div>
-            <button className="btn btn-primary w-full" type="submit" disabled={pending}>
+            <button className="btn btn-primary full-width" type="submit" disabled={pending}>
               {pending ? 'Sending…' : 'Send code'}
             </button>
           </form>
@@ -101,7 +90,7 @@ export default function ForgotPassword() {
               <label className="form-label" htmlFor="reset-otp">6-digit code</label>
               <input
                 id="reset-otp"
-                className="form-input text-center font-mono tracking-[0.4em]"
+                className="form-input otp-input"
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -112,11 +101,11 @@ export default function ForgotPassword() {
                 onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
               />
             </div>
-            <button className="btn btn-primary w-full" type="submit" disabled={pending || otp.length !== 6}>
+            <button className="btn btn-primary full-width" type="submit" disabled={pending || otp.length !== 6}>
               {pending ? 'Verifying…' : 'Verify'}
             </button>
             <button
-              className="mt-4 w-full text-sm font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:text-muted"
+              className="auth-secondary-action"
               type="button"
               disabled={pending || resendSeconds > 0}
               onClick={resendCode}
@@ -124,7 +113,7 @@ export default function ForgotPassword() {
               {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend code'}
             </button>
             <button
-              className="mt-3 w-full text-sm text-muted hover:text-accent"
+              className="auth-secondary-action auth-secondary-action-muted"
               type="button"
               onClick={() => {
                 setStep(1);
@@ -138,7 +127,7 @@ export default function ForgotPassword() {
             </button>
           </form>
         )}
-        <p className="mt-5 text-center text-sm"><Link to="/login">Back to sign in</Link></p>
+        <p className="auth-back-link"><Link to="/login">Back to sign in</Link></p>
       </div>
     </section>
   );
