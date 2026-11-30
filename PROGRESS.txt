@@ -76,3 +76,5 @@
 - Status: COMPLETE — frontend build and all 47 backend tests pass
 - Block D: Added cached database analytics, optimized lists, streaming export, async email, health, and lazy page chunks
 - Status: COMPLETE — all 53 backend tests and the production frontend build pass
+- Block E: Rewrote deployment documentation, pinned dependencies, removed empty folders and unused imports, and applied migrations
+- Status: BLOCKED — run_dev.sh could not start Vite because port 5173 was already occupied; live smoke checks could not complete

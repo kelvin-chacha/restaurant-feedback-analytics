@@ -11,7 +11,6 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core import signing
 from django.db import transaction
-from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.utils import timezone
 from rest_framework import status, generics
@@ -29,7 +28,7 @@ from .serializers import (
     ResetPasswordSerializer,
     UpdateUserSerializer,
 )
-from .permissions import IsManager, IsWaiterOrManager, NotMustChangePassword
+from .permissions import IsManager, NotMustChangePassword
 from .emails import send_email
 
 
