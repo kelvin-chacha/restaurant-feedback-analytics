@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import ConfirmDialog from './ConfirmDialog';
 
 export default function Sidebar({ open, onClose }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false);
   const links = user?.role === 'MANAGER'
     ? [
       { to: '/manager/dashboard', label: 'Dashboard', icon: 'grid' },
@@ -19,13 +22,37 @@ export default function Sidebar({ open, onClose }) {
     ];
 
   async function handleLogout() {
-    onClose();
+    setLogoutConfirmationOpen(false);
     await logout();
     navigate('/login');
   }
 
+  function requestLogout() {
+    onClose();
+    setLogoutConfirmationOpen(true);
+  }
+
   return (
     <aside id="staff-sidebar" className={`staff-sidebar${open ? ' is-open' : ''}`} aria-label="Staff navigation">
+      <style>{`
+        @media (max-width: 768px) {
+          #staff-sidebar { background: #FFFFFF !important; color: #1D1D1F !important; }
+          #staff-sidebar .sidebar-link,
+          #staff-sidebar .sidebar-profile,
+          #staff-sidebar .sidebar-logout {
+            background: #FFFFFF !important;
+            color: #1D1D1F !important;
+            min-height: 44px;
+          }
+          #staff-sidebar .sidebar-link:hover,
+          #staff-sidebar .sidebar-link:active,
+          #staff-sidebar .sidebar-link.is-active {
+            background: #E6F2F8 !important;
+            color: #1D1D1F !important;
+          }
+          #staff-sidebar .sidebar-logout { min-width: 44px; }
+        }
+      `}</style>
       <Link className="sidebar-brand" to="/" onClick={() => {
         onClose();
       }}>
@@ -60,10 +87,20 @@ export default function Sidebar({ open, onClose }) {
           <strong>{user?.full_name || 'Staff member'}</strong>
           <small>{user?.role === 'MANAGER' ? 'Manager' : 'Waiter'}</small>
         </span>
-        <button className="sidebar-logout" type="button" onClick={handleLogout} aria-label="Log out">
+        <button className="sidebar-logout" type="button" onClick={requestLogout} aria-label="Log out">
           <SidebarIcon name="logout" />
         </button>
       </div>
+      <ConfirmDialog
+        open={logoutConfirmationOpen}
+        title="Log out?"
+        message="Are you sure you want to log out?"
+        confirmText="Log out"
+        cancelText="Cancel"
+        tone="info"
+        onConfirm={handleLogout}
+        onCancel={() => setLogoutConfirmationOpen(false)}
+      />
     </aside>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Alert from '../components/Alert';
 import StatusBadge from '../components/StatusBadge';
 import client from '../api/client';
 import { displayDate, errorMessage, labelForCategory } from '../lib/format';
@@ -11,6 +12,7 @@ export default function Complaints() {
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [savingId, setSavingId] = useState(null);
   const [filter, setFilter] = useState('OPEN');
 
@@ -39,6 +41,7 @@ export default function Complaints() {
   async function updateComplaint(complaint, status, actionTaken) {
     setSavingId(complaint.id);
     setError('');
+    setSuccess('');
     try {
       const { data } = await client.patch(`/api/feedback/${complaint.id}/`, {
         status,
@@ -48,6 +51,7 @@ export default function Complaints() {
       setComplaints((current) =>
         current.map((item) => (item.id === data.id ? data : item))
       );
+      setSuccess('Complaint updated successfully.');
     } catch (requestError) {
       const message = errorMessage(requestError);
       setError(message);
@@ -91,7 +95,8 @@ export default function Complaints() {
         </div>
       </header>
 
-      {error && <div className="alert alert-error cp-alert" role="alert">{error}</div>}
+      {error && <Alert tone="error">{error}</Alert>}
+      {success && <Alert tone="success">{success}</Alert>}
 
       {/* STATS */}
       <div className="cp-stats">

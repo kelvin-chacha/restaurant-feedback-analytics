@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import client from '../api/client';
+import Alert from '../components/Alert';
 import PasswordInput from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
@@ -32,12 +33,12 @@ export default function Login() {
   return (
     <section className="auth-container">
       <div className="auth-card">
-        <h1 className="auth-title">Login</h1>
+        <h1 className="auth-title text-center">Login</h1>
         {location.state?.passwordResetSuccess && (
-          <div className="alert alert-success" role="status">Your password has been reset. You can now sign in.</div>
+          <Alert tone="success">Your password has been reset. You can now sign in.</Alert>
         )}
         <form onSubmit={submit}>
-          {error && <div className="alert alert-error" role="alert">{error}</div>}
+          {error && <Alert tone="error">{error}</Alert>}
           <div className="form-group">
             <label className="form-label" htmlFor="email">Email</label>
             <div className="input-with-icon">

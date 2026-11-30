@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import client from '../api/client';
+import Alert from './Alert';
 import { categories, errorMessage } from '../lib/format';
 
 const initialForm = {
@@ -36,7 +37,7 @@ export default function FeedbackForm({ endpoint = '/api/public/feedback/', submi
 
   if (sent) {
     return (
-      <div className="ff-success" role="status">
+      <div className="ff-success">
         <style>{`
           .ff-success {
             background: var(--color-accent-tint);
@@ -52,18 +53,6 @@ export default function FeedbackForm({ endpoint = '/api/public/feedback/', submi
             background: var(--color-accent);
             color: #fff;
             border-radius: 50%;
-          }
-          .ff-success-title {
-            font-size: 1.15rem;
-            font-weight: 600;
-            color: var(--color-text);
-            margin: 0 0 0.35rem;
-            letter-spacing: -0.01em;
-          }
-          .ff-success-text {
-            font-size: 0.92rem;
-            color: var(--color-text-secondary);
-            margin: 0;
           }
           .ff-success-btn {
             margin-top: 1.25rem;
@@ -85,8 +74,11 @@ export default function FeedbackForm({ endpoint = '/api/public/feedback/', submi
             <path d="M20 6L9 17l-5-5" />
           </svg>
         </div>
-        <h3 className="ff-success-title">Thank you for sharing</h3>
-        <p className="ff-success-text">Your feedback helps us make every visit better.</p>
+        <Alert tone="success">
+          <strong>Thank you for sharing</strong>
+          <br />
+          Your feedback helps us make every visit better.
+        </Alert>
         <button className="ff-success-btn" onClick={() => setSent(false)} type="button">
           Send another response
         </button>
@@ -166,11 +158,7 @@ export default function FeedbackForm({ endpoint = '/api/public/feedback/', submi
         }
       `}</style>
 
-      {error && (
-        <div className="alert alert-error" role="alert">
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="error">{error}</Alert>}
 
       <div className="ff-row">
         <label className="form-group">

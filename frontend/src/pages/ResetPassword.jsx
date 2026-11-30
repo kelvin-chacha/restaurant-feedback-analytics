@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import client from '../api/client';
+import Alert from '../components/Alert';
 import PasswordInput from '../components/PasswordInput';
 import { errorMessage } from '../lib/format';
 
@@ -39,15 +40,15 @@ export default function ResetPassword() {
   return (
     <section className="auth-container">
       <div className="auth-card">
-        <h1 className="auth-title">Reset Password</h1>
+        <h1 className="auth-title text-center">Reset Password</h1>
         {!email || !token ? (
           <>
-            <div className="alert alert-error" role="alert">Verification expired. Request a new code.</div>
+            <Alert tone="error">Verification expired. Request a new code.</Alert>
             <Link className="btn btn-primary full-width" to="/forgot-password">Start again</Link>
           </>
         ) : (
           <form onSubmit={submit}>
-            {error && <div className="alert alert-error" role="alert">{error}</div>}
+            {error && <Alert tone="error">{error}</Alert>}
             <div className="form-group">
               <label className="form-label" htmlFor="new-password">New password</label>
               <PasswordInput id="new-password" minLength={8} required autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />

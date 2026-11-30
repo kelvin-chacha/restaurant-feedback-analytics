@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import client from '../api/client';
+import Alert from '../components/Alert';
 import PasswordInput from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
@@ -19,7 +20,10 @@ export default function ChangePassword() {
     try {
       const { data } = await client.post('/api/auth/change-password/', values);
       login(data.token || token, { ...user, must_change_password: false });
-      navigate(user?.role === 'MANAGER' ? '/manager/dashboard' : '/waiter/record', { replace: true });
+      navigate(user?.role === 'MANAGER' ? '/manager/dashboard' : '/waiter/record', {
+        replace: true,
+        state: { passwordChangeSuccess: true },
+      });
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -30,11 +34,11 @@ export default function ChangePassword() {
   return (
     <section className="staff-page-content password-change-page">
       <p className="eyebrow">Account security</p>
-      <h1 className="page-title">Change your password</h1>
-      <p className="page-subtitle">Choose a new password to continue to your account.</p>
+      <h1 className="page-title text-center">Change your password</h1>
+      <p className="page-subtitle text-center">Choose a new password to continue to your account.</p>
       <div className="card">
         <form onSubmit={submit}>
-          {error && <div className="alert alert-error" role="alert">{error}</div>}
+          {error && <Alert tone="error">{error}</Alert>}
           <div className="form-group">
             <label className="form-label" htmlFor="old_password">Current password</label>
             <PasswordInput id="old_password" autoComplete="current-password" required leadingIcon value={values.old_password} onChange={(e) => setValues({ ...values, old_password: e.target.value })} />

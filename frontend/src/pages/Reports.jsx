@@ -4,6 +4,7 @@ import {
   Tooltip, XAxis, YAxis,
 } from 'recharts';
 import client from '../api/client';
+import Alert from '../components/Alert';
 import { categories, displayDate, errorMessage, labelForCategory } from '../lib/format';
 
 const emptyFilters = { date_from: '', date_to: '', category: '', status: '', feedback_type: '', source: '' };
@@ -172,7 +173,7 @@ export default function Reports() {
         <p className="page-subtitle">Review the complete guest feedback analysis and export a matching PDF.</p>
       </header>
 
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {error && <Alert tone="error">{error}</Alert>}
 
       <form className="card report-filters no-print" onSubmit={applyFilters}>
         <div className="report-filter-grid">

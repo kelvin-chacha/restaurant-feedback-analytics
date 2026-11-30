@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import client from '../api/client';
+import Alert from '../components/Alert';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage, displayDate } from '../lib/format';
 
@@ -9,6 +11,8 @@ export default function Users() {
   const [form, setForm] = useState({ full_name: '', email: '', role: 'WAITER' });
   const [createdCredentials, setCreatedCredentials] = useState(null);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pendingId, setPendingId] = useState(null);
 
@@ -36,11 +40,13 @@ export default function Users() {
   async function createWaiter(event) {
     event.preventDefault();
     setError('');
+    setSuccess('');
     setCreatedCredentials(null);
     try {
       const { data } = await client.post('/api/users/', form);
       setUsers((current) => [...current, data.user].sort((a, b) => a.full_name.localeCompare(b.full_name)));
       setCreatedCredentials(data);
+      setSuccess('Team member created successfully.');
       setForm({ full_name: '', email: '', role: 'WAITER' });
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -50,9 +56,11 @@ export default function Users() {
   async function toggleActive(user) {
     setPendingId(user.id);
     setError('');
+    setSuccess('');
     try {
       const { data } = await client.patch(`/api/users/${user.id}/`, { is_active: !user.is_active });
       setUsers((current) => current.map((item) => item.id === data.id ? data : item));
+      setSuccess(user.is_active ? 'User deactivated successfully.' : 'User reactivated successfully.');
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -62,12 +70,13 @@ export default function Users() {
 
   async function changeRole(user) {
     const role = user.role === 'MANAGER' ? 'WAITER' : 'MANAGER';
-    if (!window.confirm(`Change ${user.full_name} (${user.email}) to ${role === 'MANAGER' ? 'Manager' : 'Waiter'}?`)) return;
     setPendingId(user.id);
     setError('');
+    setSuccess('');
     try {
       const { data } = await client.patch(`/api/users/${user.id}/`, { role });
       setUsers((current) => current.map((item) => item.id === data.id ? data : item));
+      setSuccess('Role updated successfully.');
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -76,12 +85,13 @@ export default function Users() {
   }
 
   async function deleteUser(user) {
-    if (!window.confirm(`Delete ${user.full_name} (${user.email})? Their feedback records will be retained.`)) return;
     setPendingId(user.id);
     setError('');
+    setSuccess('');
     try {
       await client.delete(`/api/users/${user.id}/`);
       setUsers((current) => current.filter((item) => item.id !== user.id));
+      setSuccess('User deleted successfully.');
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -92,14 +102,26 @@ export default function Users() {
   async function resetPassword(user) {
     setPendingId(user.id);
     setError('');
+    setSuccess('');
     try {
       const { data } = await client.post(`/api/users/${user.id}/reset-password/`);
       setCreatedCredentials({ user, temp_password: data.temp_password });
+      setSuccess('Waiter password reset successfully.');
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
       setPendingId(null);
     }
+  }
+
+  function requestConfirmation(config) {
+    setConfirmation(config);
+  }
+
+  function confirmAction() {
+    const action = confirmation?.action;
+    setConfirmation(null);
+    action?.();
   }
 
   const staff = users.filter((user) => user.role !== 'MANAGER');
@@ -113,15 +135,18 @@ export default function Users() {
         <h1 className="page-title">Staff accounts</h1>
         <p className="page-subtitle">Create waiter accounts and manage access for your team.</p>
       </header>
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {error && <Alert tone="error">{error}</Alert>}
+      {success && <Alert tone="success">{success}</Alert>}
       {createdCredentials && (
-        <div className="alert alert-info credential-alert" role="status">
-          <div>
-            <p className="credential-title">{createdCredentials.user.full_name}’s temporary password</p>
-            <code>{createdCredentials.temp_password}</code>
-            <p>Share this securely. They’ll be asked to change it when they sign in.</p>
-          </div>
-          <button className="btn btn-secondary btn-sm" type="button" onClick={() => setCreatedCredentials(null)}>Dismiss</button>
+        <div className="credential-alert">
+          <Alert tone="info">
+            <div>
+              <p className="credential-title">{createdCredentials.user.full_name}’s temporary password</p>
+              <code>{createdCredentials.temp_password}</code>
+              <p>Share this securely. They’ll be asked to change it when they sign in.</p>
+            </div>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setCreatedCredentials(null)}>Dismiss</button>
+          </Alert>
         </div>
       )}
 
@@ -136,10 +161,10 @@ export default function Users() {
           <div className="section-heading">
             <div>
               <p className="eyebrow">Team access</p>
-              <h2 className="section-title">Add a team member</h2>
+              <h2 className="section-title text-center">Add a team member</h2>
             </div>
           </div>
-          <p className="panel-description">A temporary password will be generated and sent to their email.</p>
+          <p className="panel-description text-center">A temporary password will be generated and sent to their email.</p>
           <form onSubmit={createWaiter}>
             <div className="form-group">
               <label className="form-label" htmlFor="full_name">Full name</label>
@@ -182,10 +207,10 @@ export default function Users() {
                         <td>{displayDate(user.created_at)}</td>
                         <td className="no-print">
                           {user.id !== currentUser?.id && <div className="table-actions">
-                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => changeRole(user)}>{user.role === 'MANAGER' ? 'Make waiter' : 'Make manager'}</button>
-                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
-                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => deleteUser(user)}>Delete</button>
-                            {user.role !== 'MANAGER' && <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>}
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: 'Change staff role', message: `Change ${user.full_name} (${user.email}) to ${user.role === 'MANAGER' ? 'Waiter' : 'Manager'}?`, confirmText: 'Change role', tone: 'info', action: () => changeRole(user) })}>{user.role === 'MANAGER' ? 'Make waiter' : 'Make manager'}</button>
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: user.is_active ? 'Deactivate user' : 'Reactivate user', message: `${user.is_active ? 'Deactivate' : 'Reactivate'} ${user.full_name} (${user.email})?`, confirmText: user.is_active ? 'Deactivate' : 'Reactivate', tone: user.is_active ? 'danger' : 'info', action: () => toggleActive(user) })}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
+                            <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: 'Delete user', message: `Delete ${user.full_name} (${user.email})? Their feedback records will be retained.`, confirmText: 'Delete', tone: 'danger', action: () => deleteUser(user) })}>Delete</button>
+                            {user.role !== 'MANAGER' && <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: 'Reset waiter password', message: `Reset the password for ${user.full_name} (${user.email})?`, confirmText: 'Reset password', tone: 'danger', action: () => resetPassword(user) })}>Reset password</button>}
                           </div>}
                         </td>
                       </tr>
@@ -203,10 +228,10 @@ export default function Users() {
                     </div>
                     <p className="user-card-meta">{user.role === 'MANAGER' ? 'Manager' : 'Waiter'} · Added {displayDate(user.created_at)}</p>
                     {user.id !== currentUser?.id && <div className="table-actions">
-                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => changeRole(user)}>{user.role === 'MANAGER' ? 'Make waiter' : 'Make manager'}</button>
-                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => toggleActive(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
-                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => deleteUser(user)}>Delete</button>
-                      {user.role !== 'MANAGER' && <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => resetPassword(user)}>Reset password</button>}
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: 'Change staff role', message: `Change ${user.full_name} (${user.email}) to ${user.role === 'MANAGER' ? 'Waiter' : 'Manager'}?`, confirmText: 'Change role', tone: 'info', action: () => changeRole(user) })}>{user.role === 'MANAGER' ? 'Make waiter' : 'Make manager'}</button>
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: user.is_active ? 'Deactivate user' : 'Reactivate user', message: `${user.is_active ? 'Deactivate' : 'Reactivate'} ${user.full_name} (${user.email})?`, confirmText: user.is_active ? 'Deactivate' : 'Reactivate', tone: user.is_active ? 'danger' : 'info', action: () => toggleActive(user) })}>{user.is_active ? 'Deactivate' : 'Activate'}</button>
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: 'Delete user', message: `Delete ${user.full_name} (${user.email})? Their feedback records will be retained.`, confirmText: 'Delete', tone: 'danger', action: () => deleteUser(user) })}>Delete</button>
+                      {user.role !== 'MANAGER' && <button className="btn btn-secondary btn-sm" type="button" disabled={pendingId === user.id} onClick={() => requestConfirmation({ title: 'Reset waiter password', message: `Reset the password for ${user.full_name} (${user.email})?`, confirmText: 'Reset password', tone: 'danger', action: () => resetPassword(user) })}>Reset password</button>}
                     </div>}
                   </article>
                 ))}
@@ -216,6 +241,16 @@ export default function Users() {
           )}
         </section>
       </div>
+      <ConfirmDialog
+        open={Boolean(confirmation)}
+        title={confirmation?.title}
+        message={confirmation?.message}
+        confirmText={confirmation?.confirmText}
+        cancelText="Cancel"
+        tone={confirmation?.tone}
+        onConfirm={confirmAction}
+        onCancel={() => setConfirmation(null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Alert from '../components/Alert';
 import FeedbackForm from '../components/FeedbackForm';
 import StatusBadge from '../components/StatusBadge';
 import client from '../api/client';
@@ -31,18 +32,18 @@ export default function WaiterRecord() {
     <div className="staff-page-content">
       <header className="page-header">
         <p className="eyebrow">Waiter workspace</p>
-        <h1 className="page-title">Record a guest’s feedback</h1>
-        <p className="page-subtitle">Capture a note while the details are fresh. Your recent entries are below.</p>
+        <h1 className="page-title text-center">Record a guest’s feedback</h1>
+        <p className="page-subtitle text-center">Capture a note while the details are fresh. Your recent entries are below.</p>
       </header>
       <div className="waiter-record-layout">
         <section className="card">
-          <h2 className="section-title">New entry</h2>
+          <h2 className="section-title text-center">New entry</h2>
           <FeedbackForm endpoint="/api/feedback/" submitLabel="Save feedback" />
           <div className="record-refresh"><button className="text-link-button" type="button" onClick={loadRecords}>Refresh recent entries</button></div>
         </section>
         <section>
           <h2 className="section-title">Recent entries</h2>
-          {error && <div className="alert alert-error" role="alert">{error}</div>}
+          {error && <Alert tone="error">{error}</Alert>}
           {loading ? <div className="loading-state"><span className="spinner" aria-label="Loading records" /></div> : records.length === 0 ? (
             <div className="card"><p>No entries yet. Your recorded feedback will appear here.</p></div>
           ) : (

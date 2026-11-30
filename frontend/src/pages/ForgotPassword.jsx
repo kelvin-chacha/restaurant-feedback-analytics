@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import client from '../api/client';
+import Alert from '../components/Alert';
 import { errorMessage } from '../lib/format';
 
 export default function ForgotPassword() {
@@ -68,9 +69,9 @@ export default function ForgotPassword() {
   return (
     <section className="auth-container">
       <div className="auth-card">
-        <h1 className="auth-title">Forgot Password</h1>
-        {error && <div className="alert alert-error" role="alert">{error}</div>}
-        {notice && <div className="alert alert-info" role="status">{notice}</div>}
+        <h1 className="auth-title text-center">Forgot Password</h1>
+        {error && <Alert tone="error">{error}</Alert>}
+        {notice && <Alert tone="success">{notice}</Alert>}
         {step === 1 ? (
           <form onSubmit={sendCode}>
             <div className="form-group">

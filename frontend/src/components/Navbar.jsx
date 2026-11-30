@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import Alert from './Alert';
+import ConfirmDialog from './ConfirmDialog';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false);
 
   // Close menu on route change
   useEffect(() => {
@@ -28,8 +31,13 @@ export default function Navbar() {
     };
   }, [open]);
 
-  const handleLogout = async () => {
+  const requestLogout = () => {
     setOpen(false);
+    setLogoutConfirmationOpen(true);
+  };
+
+  const handleLogout = async () => {
+    setLogoutConfirmationOpen(false);
     await logout();
     navigate('/login');
   };
@@ -62,12 +70,54 @@ export default function Navbar() {
   const navLinks = user ? staffLinks : publicLinks;
 
   return (
+    <>
     <nav className="navbar">
+      <style>{`
+        @media (max-width: 768px) {
+          .navbar-nav.open { background: #FFFFFF !important; }
+          .navbar-nav.open > li > a,
+          .navbar-nav.open .navbar-mobile-logout {
+            align-items: center;
+            background: #FFFFFF !important;
+            color: #1D1D1F !important;
+            display: flex;
+            min-height: 44px;
+          }
+          .navbar-nav.open > li > a:hover,
+          .navbar-nav.open > li > a:active {
+            background: #E6F2F8 !important;
+            color: #1D1D1F !important;
+          }
+          .navbar-nav.open .navbar-mobile-auth > a {
+            align-items: center;
+            background: #0077B6 !important;
+            color: #FFFFFF !important;
+            display: flex;
+            justify-content: center;
+            min-height: 44px;
+            width: 100%;
+          }
+          .navbar-nav.open .navbar-mobile-auth > a:hover {
+            background: #005F91 !important;
+            color: #FFFFFF !important;
+          }
+          .navbar-nav.open .navbar-mobile-auth > a:active {
+            background: #004B73 !important;
+            color: #FFFFFF !important;
+          }
+          .navbar-nav.open .navbar-mobile-logout {
+            width: 100%;
+          }
+          .navbar-nav.open .navbar-mobile-user {
+            color: #1D1D1F !important;
+          }
+        }
+      `}</style>
       <Link to="/" className="navbar-brand" onClick={() => setOpen(false)}>
         The Restaurant
       </Link>
 
-      <ul className={`navbar-nav${open ? ' open' : ''}`}>
+      <ul id="primary-navigation" className={`navbar-nav${open ? ' open' : ''}`}>
         {navLinks.map((link) => (
           <li key={link.to}>
             <NavLink
@@ -87,7 +137,7 @@ export default function Navbar() {
               <span className="navbar-mobile-user">{user.full_name}</span>
               <button
                 className="btn btn-secondary btn-sm navbar-mobile-logout"
-                onClick={handleLogout}
+                onClick={requestLogout}
               >
                 Log out
               </button>
@@ -95,7 +145,7 @@ export default function Navbar() {
           ) : (
             <Link
               to="/login"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-sm navbar-mobile-login"
               onClick={() => setOpen(false)}
             >
               Log in
@@ -110,7 +160,7 @@ export default function Navbar() {
             <span className="navbar-user-name">{user.full_name}</span>
             <button
               className="btn btn-secondary btn-sm navbar-desktop-logout"
-              onClick={handleLogout}
+              onClick={requestLogout}
             >
               Log out
             </button>
@@ -153,6 +203,20 @@ export default function Navbar() {
           )}
         </svg>
       </button>
+      <ConfirmDialog
+        open={logoutConfirmationOpen}
+        title="Log out?"
+        message="Are you sure you want to log out?"
+        confirmText="Log out"
+        cancelText="Cancel"
+        tone="info"
+        onConfirm={handleLogout}
+        onCancel={() => setLogoutConfirmationOpen(false)}
+      />
     </nav>
+    {location.state?.passwordChangeSuccess && (
+      <Alert tone="success">Your password has been changed.</Alert>
+    )}
+    </>
   );
 }
