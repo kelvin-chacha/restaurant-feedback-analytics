@@ -231,11 +231,13 @@ class FeedbackPermissionsTest(TestCase):
     def test_report_filters_validate_choices_and_date_range(self):
         self._auth(self.manager)
         invalid_category = self.client.get('/api/reports/?category=INVALID')
+        invalid_date = self.client.get('/api/reports/?date_from=2026-99-99')
         invalid_dates = self.client.get(
             '/api/reports/?date_from=2026-02-01&date_to=2026-01-01',
         )
 
         self.assertEqual(invalid_category.status_code, 400)
+        self.assertEqual(invalid_date.status_code, 400)
         self.assertEqual(invalid_dates.status_code, 400)
 
     def test_csv_export_escapes_formula_cells(self):
@@ -248,15 +250,26 @@ class FeedbackPermissionsTest(TestCase):
             customer_name='@SUM(1,2)',
             action_taken='+cmd',
         )
+        Feedback.objects.create(
+            feedback_type='COMPLAINT',
+            category='OTHER',
+            description='-1+1',
+            rating=1,
+            source='WEBSITE',
+            customer_name='-SUM(1,2)',
+            action_taken='-cmd',
+        )
         self._auth(self.manager)
 
         response = self.client.get('/api/reports/export/')
 
         self.assertEqual(response.status_code, 200)
         rows = list(csv.reader(io.StringIO(response.content.decode('utf-8'))))
-        self.assertEqual(rows[1][3], "'=1+1")
-        self.assertEqual(rows[1][6], "'@SUM(1,2)")
-        self.assertEqual(rows[1][9], "'+cmd")
+        rows_by_description = {row[3]: row for row in rows[1:]}
+        self.assertEqual(rows_by_description["'=1+1"][6], "'@SUM(1,2)")
+        self.assertEqual(rows_by_description["'=1+1"][9], "'+cmd")
+        self.assertEqual(rows_by_description["'-1+1"][6], "'-SUM(1,2)")
+        self.assertEqual(rows_by_description["'-1+1"][9], "'-cmd")
 
     @override_settings(DEBUG=False)
     def test_seed_demo_refuses_to_run_in_production(self):
@@ -264,9 +277,10 @@ class FeedbackPermissionsTest(TestCase):
             call_command('seed_demo')
 
     @override_settings(DEBUG=True)
-    def test_seed_demo_requires_environment_password_for_new_waiter(self):
+    def test_seed_demo_generates_and_prints_password_when_unset(self):
         self.waiter.delete()
+        output = io.StringIO()
         with patch.dict(os.environ, {'DEMO_WAITER_PASSWORD': ''}):
-            with self.assertRaises(CommandError):
-                call_command('seed_demo')
-        self.assertFalse(User.objects.filter(email='waiter.demo@restaurant.com').exists())
+            call_command('seed_demo', stdout=output)
+        self.assertEqual(output.getvalue().count('Demo waiter temporary password:'), 1)
+        self.assertTrue(User.objects.filter(email='demo-waiter@example.invalid').exists())

@@ -1,6 +1,7 @@
 """Seed ~200 demo records across the last 6 months. Refuses to run with DEBUG=False."""
 import random
 import os
+import secrets
 from datetime import timedelta
 from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
@@ -61,9 +62,12 @@ class Command(BaseCommand):
         if not waiter:
             demo_password = os.environ.get('DEMO_WAITER_PASSWORD')
             if not demo_password:
-                raise CommandError('DEMO_WAITER_PASSWORD must be set to create the demo waiter.')
+                demo_password = secrets.token_urlsafe(24)
+                self.stdout.write(
+                    self.style.WARNING(f'Demo waiter temporary password: {demo_password}')
+                )
             waiter = User.objects.create_user(
-                email='waiter.demo@restaurant.com',
+                email='demo-waiter@example.invalid',
                 password=demo_password,
                 full_name='Demo Waiter',
                 role=User.WAITER,

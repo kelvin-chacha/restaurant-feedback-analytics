@@ -69,6 +69,8 @@
   - Status: COMPLETE
 
 - Block A: Completed cookie sessions, CSRF handling, idle logout, and login-lockout migration
-- Status: BLOCKED — backend tests cannot start because the environment lacks Whitenoise; frontend build passed
+- Status: COMPLETE — backend tests later passed after isolated dependency setup and auth fix; frontend build passed
 - Block B: Added manager role management, guarded deletion, and preserved staff attribution on feedback
+- Status: COMPLETE — frontend build and all 47 backend tests pass
+- Block C: Hardened production settings, input handling, CSV output, demo seeding, and security scanning
 - Status: COMPLETE — frontend build and all 47 backend tests pass
