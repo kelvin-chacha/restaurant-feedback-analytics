@@ -43,6 +43,14 @@ fi
 
 BACKEND_PID=''
 FRONTEND_PID=''
+REUSE_FRONTEND=false
+
+if command -v curl >/dev/null 2>&1; then
+  frontend_response="$(curl -fsS --max-time 2 http://127.0.0.1:5173/ 2>/dev/null || true)"
+  if [[ "$frontend_response" == *'/@vite/client'* ]]; then
+    REUSE_FRONTEND=true
+  fi
+fi
 
 cleanup() {
   trap - EXIT INT TERM
@@ -67,9 +75,17 @@ cd "$ROOT_DIR/backend"
 python manage.py runserver 0.0.0.0:8000 &
 BACKEND_PID=$!
 
-cd "$FRONTEND_DIR"
-npm run dev &
-FRONTEND_PID=$!
+if [[ "$REUSE_FRONTEND" == true ]]; then
+  printf 'Reusing the existing Vite frontend on port 5173.\n'
+else
+  cd "$FRONTEND_DIR"
+  npm run dev &
+  FRONTEND_PID=$!
+fi
 
 printf 'On your phone (same Wi-Fi, not mobile data), open http://%s:5173\n' "$wifi_address"
-wait -n "$BACKEND_PID" "$FRONTEND_PID"
+if [[ -n "$FRONTEND_PID" ]]; then
+  wait -n "$BACKEND_PID" "$FRONTEND_PID"
+else
+  wait "$BACKEND_PID"
+fi
