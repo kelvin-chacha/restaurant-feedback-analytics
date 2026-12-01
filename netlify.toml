@@ -1,0 +1,8 @@
+[build]
+  # The deployable site is the Vite + React app in frontend/.
+  # The Django backend is hosted separately and proxied via frontend/public/_redirects.
+  base = "frontend"
+  # Install dependencies from the lockfile if they aren't already present
+  # (some build environments run the command without an install step).
+  command = "(test -x node_modules/.bin/vite || npm ci) && npm run build"
+  publish = "dist"
