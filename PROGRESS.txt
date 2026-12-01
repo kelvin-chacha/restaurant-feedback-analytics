@@ -81,3 +81,4 @@
 - UI: centered form headings, shared alerts, mobile navigation colors, and custom confirmations; frontend build passed
 - PostgreSQL connection reuse now uses DB_CONN_MAX_AGE defaults of 0 in development and 60 in production; Django check and all 53 tests passed
 - Render build/start scripts are separated and ensure_manager provisions the configured initial manager; all 54 backend tests passed
+Fixed the session-expired alert placement and dismissal on the login page.

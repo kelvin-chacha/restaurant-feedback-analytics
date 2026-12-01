@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import Footer from './components/Footer';
 import Navbar from './components/Navbar';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -94,7 +94,6 @@ export default function App() {
 
 function AppRoutes() {
   const { user, logout } = useAuth();
-  const location = useLocation();
   const navigate = useNavigate();
   const expireSession = useCallback(() => {
     logout().then(
@@ -126,7 +125,6 @@ function AppRoutes() {
           path="/login"
           element={(
             <PublicPage centered>
-              {location.state?.sessionExpired && <p role="status">Your session has expired.</p>}
               <Login />
             </PublicPage>
           )}

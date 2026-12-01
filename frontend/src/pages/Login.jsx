@@ -14,8 +14,19 @@ export default function Login() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
+  function dismissSessionExpired() {
+    if (!location.state?.sessionExpired) return;
+    const remainingState = { ...location.state };
+    delete remainingState.sessionExpired;
+    navigate(location.pathname, {
+      replace: true,
+      state: Object.keys(remainingState).length ? remainingState : null,
+    });
+  }
+
   async function submit(event) {
     event.preventDefault();
+    dismissSessionExpired();
     setPending(true);
     setError('');
     try {
@@ -37,18 +48,21 @@ export default function Login() {
         {location.state?.passwordResetSuccess && (
           <Alert tone="success">Your password has been reset. You can now sign in.</Alert>
         )}
+        {location.state?.sessionExpired && (
+          <Alert tone="info">Your session has expired.</Alert>
+        )}
         <form onSubmit={submit}>
           {error && <Alert tone="error">{error}</Alert>}
           <div className="form-group">
             <label className="form-label" htmlFor="email">Email</label>
             <div className="input-with-icon">
               <InputIcon name="mail" />
-              <input id="email" className="form-input" type="email" autoComplete="username" required value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} />
+              <input id="email" className="form-input" type="email" autoComplete="username" required value={values.email} onChange={(e) => { dismissSessionExpired(); setValues({ ...values, email: e.target.value }); }} />
             </div>
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="password">Password</label>
-            <PasswordInput id="password" autoComplete="current-password" required leadingIcon value={values.password} onChange={(e) => setValues({ ...values, password: e.target.value })} />
+            <PasswordInput id="password" autoComplete="current-password" required leadingIcon value={values.password} onChange={(e) => { dismissSessionExpired(); setValues({ ...values, password: e.target.value }); }} />
           </div>
           <div className="login-forgot-link"><Link to="/forgot-password">Forgot password?</Link></div>
           <button className="btn btn-primary full-width" type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Login'}</button>
